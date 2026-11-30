@@ -10,8 +10,16 @@ import { Outlet, useNavigate } from 'react-router-dom'
 import AnaliseProgressOverlay from '../components/AnaliseProgressOverlay'
 import { getAllSolicitacoes, getSolicitacaoById } from '../services/solicitacao/solicitacaoService'
 import { subscribeAnaliseJob } from '../services/solicitacao/analiseJobService'
+import {
+  type AnaliseFilaState,
+  reordenarFilaAnalise,
+  removerDaFilaAnalise,
+  subscribeAnaliseFila,
+} from '../services/solicitacao/analiseQueueClient'
 import { humanizeAnaliseErrorMessage } from '../utils/analiseErrorMessage'
 import { isActiveJobState, type AnaliseJob } from '../models/AnaliseJob'
+import { useAuth } from '../auth/AuthProvider'
+import AnaliseFilaPanel from '../components/AnaliseFilaPanel'
 
 type SolicitacaoOverlayMeta = {
   titulo?: string
@@ -113,6 +121,7 @@ export function useAnaliseJob() {
 
 export default function AnaliseJobProvider() {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [analisandoId, setAnalisandoId] = useState<string | null>(null)
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
   const [activeJob, setActiveJob] = useState<AnaliseJob | null>(null)
@@ -130,6 +139,9 @@ export default function AnaliseJobProvider() {
   const onJobCompletedRef = useRef<((solicitacaoId: string) => void | Promise<void>) | null>(null)
   const onJobUpdateRef = useRef<((solicitacaoId: string, job: AnaliseJob) => void) | null>(null)
   const syncedOnMountRef = useRef(false)
+  const [fila, setFila] = useState<AnaliseFilaState>({ running: null, items: [] })
+  const [filaBusy, setFilaBusy] = useState(false)
+  const filaRunningRef = useRef<string | null>(null)
 
   const dismissOverlay = useCallback(() => {
     const { solicitacaoId, jobId } = trackingRef.current
@@ -252,6 +264,88 @@ export default function AnaliseJobProvider() {
         console.error('Erro ao sincronizar análise ativa:', error)
       })
   }, [attachActiveJob])
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setFila({ running: null, items: [] })
+      return
+    }
+    return subscribeAnaliseFila(user.uid, setFila)
+  }, [user?.uid])
+
+  useEffect(() => {
+    if (!fila.running) {
+      filaRunningRef.current = null
+    }
+  }, [fila.running])
+
+  useEffect(() => {
+    const running = fila.running
+    if (!running?.solicitacaoId || !running.jobId) return
+    const key = `${running.solicitacaoId}:${running.jobId}`
+    if (filaRunningRef.current === key) return
+    if (
+      trackingRef.current.solicitacaoId === running.solicitacaoId
+      && trackingRef.current.jobId === running.jobId
+    ) {
+      filaRunningRef.current = key
+      return
+    }
+    filaRunningRef.current = key
+  void getSolicitacaoById(running.solicitacaoId)
+    .then((sol) => {
+      beginJob(
+        running.solicitacaoId,
+        running.jobId,
+        {
+          titulo: running.titulo || sol?.titulo,
+          nomeConcessionaria: sol?.nomeConcessionaria,
+          concessionariaId: sol?.concessionariaId,
+          analiseJobStatus: sol?.analiseJobStatus ?? 'queued',
+          analiseJobProgress: sol?.analiseJobProgress ?? 12,
+        },
+        {
+          id: running.jobId,
+          solicitacaoId: running.solicitacaoId,
+          state: sol?.analiseJobStatus && isActiveJobState(sol.analiseJobStatus) ? sol.analiseJobStatus : 'queued',
+          progress: sol?.analiseJobProgress ?? 12,
+        },
+      )
+    })
+    .catch(() => {
+      beginJob(
+        running.solicitacaoId,
+        running.jobId,
+        { titulo: running.titulo ?? undefined, analiseJobStatus: 'queued', analiseJobProgress: 12 },
+        { id: running.jobId, solicitacaoId: running.solicitacaoId, state: 'queued', progress: 12 },
+      )
+    })
+  }, [fila.running, beginJob])
+
+  const handleRemoveFromQueue = useCallback(async (queueItemId: string) => {
+    setFilaBusy(true)
+    try {
+      await removerDaFilaAnalise(queueItemId)
+    } finally {
+      setFilaBusy(false)
+    }
+  }, [])
+
+  const handleMoveInQueue = useCallback(async (queueItemId: string, direction: 'up' | 'down') => {
+    const index = fila.items.findIndex((item) => item.id === queueItemId)
+    if (index < 0) return
+    const target = direction === 'up' ? index - 1 : index + 1
+    if (target < 0 || target >= fila.items.length) return
+    const next = [...fila.items]
+    const [moved] = next.splice(index, 1)
+    next.splice(target, 0, moved)
+    setFilaBusy(true)
+    try {
+      await reordenarFilaAnalise(next.map((item) => item.id))
+    } finally {
+      setFilaBusy(false)
+    }
+  }, [fila.items])
 
   useEffect(() => {
     if (!analisandoId || !activeJobId) return
@@ -394,6 +488,12 @@ export default function AnaliseJobProvider() {
           setChipIndicadorOculto(false)
         }}
         onDismissChip={() => setChipIndicadorOculto(true)}
+      />
+      <AnaliseFilaPanel
+        fila={fila}
+        busy={filaBusy}
+        onRemove={(id) => void handleRemoveFromQueue(id)}
+        onMove={(id, direction) => void handleMoveInQueue(id, direction)}
       />
     </AnaliseJobContext.Provider>
   )

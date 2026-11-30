@@ -1,6 +1,7 @@
 import { FieldValue, type DocumentReference, getFirestore } from "firebase-admin/firestore";
 import { sanitizeForFirestore } from "./firestoreSanitizer";
 import type { ClassifiedAnalysisFailure } from "./analysisPolicy";
+import { clearRunningAndPromote } from "./analiseQueueService";
 
 const terminalState = (category?: string) => category === "insufficient_credits" || category === "billing_disabled" || category === "quota_exceeded" ? "blocked" : "failed";
 
@@ -13,8 +14,17 @@ export async function finalizeAnalysisJob(params: {
   error?: { code: string; message: string };
   failure?: ClassifiedAnalysisFailure;
   resultFields?: Record<string, unknown>;
+  solicitacaoCollection?: string;
 }) {
   const db = getFirestore();
+  const jobPreview = await params.jobRef.get();
+  const createdBy =
+    typeof jobPreview.data()?.createdBy === "string" ? jobPreview.data()!.createdBy : null;
+  const collection =
+    params.solicitacaoCollection?.trim() ||
+    process.env.FIRESTORE_SOLICITACOES_COLLECTION?.trim() ||
+    "solicitacoes";
+
   await db.runTransaction(async (transaction) => {
     const [jobSnapshot, solicitacaoSnapshot] = await Promise.all([
       transaction.get(params.jobRef),
@@ -56,4 +66,14 @@ export async function finalizeAnalysisJob(params: {
       updatedAt: FieldValue.serverTimestamp(),
     }));
   });
+
+  if (createdBy) {
+    await clearRunningAndPromote({
+      db,
+      collection,
+      userId: createdBy,
+      solicitacaoId: params.solicitacaoRef.id,
+      jobId: params.jobId,
+    });
+  }
 }

@@ -26,10 +26,10 @@ describe("analysisPolicy", () => {
 
   it("não marca job recente como stale e marca job antigo", () => {
     const now = 1_000_000;
-    expect(isJobStale("queued", now - 9 * 60_000, now)).toBe(false);
-    expect(isJobStale("queued", now - 11 * 60_000, now)).toBe(true);
-    expect(isJobStale("analyzing", now - 19 * 60_000, now)).toBe(false);
-    expect(isJobStale("analyzing", now - 21 * 60_000, now)).toBe(true);
+    expect(isJobStale("queued", now - 19 * 60_000, now)).toBe(false);
+    expect(isJobStale("queued", now - 21 * 60_000, now)).toBe(true);
+    expect(isJobStale("analyzing", now - 44 * 60_000, now)).toBe(false);
+    expect(isJobStale("analyzing", now - 46 * 60_000, now)).toBe(true);
   });
 
   it("aplica cooldown de 30s e bloqueio de 60s", () => {

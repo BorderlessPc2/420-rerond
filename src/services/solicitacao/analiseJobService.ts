@@ -61,12 +61,16 @@ const parseJob = (
   manualRetryCount: typeof raw.manualRetryCount === 'number' ? raw.manualRetryCount : undefined,
 })
 
+export type EnqueueAnaliseResult =
+  | { kind: 'started'; jobId: string; solicitacaoId: string; reused?: boolean }
+  | { kind: 'queued'; solicitacaoId: string; queueItemId: string; position: number }
+
 export async function enqueueAnaliseJob(params: {
   solicitacaoId: string
   promptCustomizado?: string
   tiposProjetoPraComparar?: string[]
   escopoAnalise?: EscopoAnalise
-}): Promise<{ jobId: string; solicitacaoId: string }> {
+}): Promise<EnqueueAnaliseResult> {
   const callable = httpsCallable(functions, 'analisarSolicitacao', {
     timeout: 60000,
   })
@@ -78,12 +82,38 @@ export async function enqueueAnaliseJob(params: {
     escopoAnalise: params.escopoAnalise,
   })
 
-  const data = response.data as { jobId?: string; solicitacaoId?: string } | undefined
-  if (!data?.jobId || !data?.solicitacaoId) {
+  const data = response.data as {
+    jobId?: string
+    solicitacaoId?: string
+    reused?: boolean
+    queued?: boolean
+    queueItemId?: string
+    position?: number
+  } | undefined
+
+  if (!data?.solicitacaoId) {
     throw new Error('Resposta inválida ao enfileirar análise.')
   }
 
-  return { jobId: data.jobId, solicitacaoId: data.solicitacaoId }
+  if (data.queued) {
+    return {
+      kind: 'queued',
+      solicitacaoId: data.solicitacaoId,
+      queueItemId: String(data.queueItemId ?? ''),
+      position: typeof data.position === 'number' ? data.position : 0,
+    }
+  }
+
+  if (!data.jobId) {
+    throw new Error('Resposta inválida ao iniciar análise.')
+  }
+
+  return {
+    kind: 'started',
+    jobId: data.jobId,
+    solicitacaoId: data.solicitacaoId,
+    reused: Boolean(data.reused),
+  }
 }
 
 export function subscribeAnaliseJob(

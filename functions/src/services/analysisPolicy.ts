@@ -9,11 +9,20 @@ export type ClassifiedAnalysisFailure = {
 };
 
 export const JOB_LIMITS = {
-  uploadedMs: 10 * 60_000, queuedMs: 10 * 60_000, extractingMs: 15 * 60_000,
-  analyzingMs: 20 * 60_000, generatingReportMs: 15 * 60_000,
-  heartbeatStaleMs: 5 * 60_000, absoluteDeadlineMs: 45 * 60_000,
-  maxRetries: 3, maxContinuations: 2, maxProviderCalls: 24,
-  manualRetryCooldownMs: 30_000, manualRetryBlockMs: 60_000,
+  uploadedMs: 12 * 60_000,
+  /** Fila / pausa entre continuações da mesma análise. */
+  queuedMs: 20 * 60_000,
+  extractingMs: 20 * 60_000,
+  /** Chamadas OpenAI grandes podem levar vários minutos sem outro heartbeat. */
+  analyzingMs: 45 * 60_000,
+  generatingReportMs: 30 * 60_000,
+  heartbeatStaleMs: 5 * 60_000,
+  absoluteDeadlineMs: 90 * 60_000,
+  maxRetries: 3,
+  maxContinuations: 5,
+  maxProviderCalls: 40,
+  manualRetryCooldownMs: 30_000,
+  manualRetryBlockMs: 60_000,
 } as const;
 
 const messageOf = (error: unknown): string => {

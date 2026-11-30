@@ -1,0 +1,239 @@
+.sol-skel-loading {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+}
+
+.sol-skel-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.sol-skel {
+  display: block;
+  border-radius: 8px;
+  background: linear-gradient(100deg, #e5e7eb 18%, #f9fafb 42%, #e5e7eb 64%);
+  background-size: 220% 100%;
+  animation: sol-skel-shimmer 1.15s ease-in-out infinite;
+}
+
+@keyframes sol-skel-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+/* Lista de solicitações */
+.sol-skel-page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-block-end: 8px;
+}
+
+.sol-skel-title {
+  inline-size: min(220px, 55%);
+  block-size: 32px;
+  border-radius: 10px;
+}
+
+.sol-skel-btn {
+  inline-size: 168px;
+  block-size: 44px;
+  border-radius: 8px;
+}
+
+.sol-skel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+  gap: 24px;
+}
+
+.sol-skel-card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 24px;
+  display: grid;
+  gap: 14px;
+}
+
+.sol-skel-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sol-skel-card-title {
+  flex: 1;
+  block-size: 22px;
+  max-inline-size: 72%;
+  border-radius: 6px;
+}
+
+.sol-skel-badge {
+  inline-size: 88px;
+  block-size: 26px;
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+
+.sol-skel-info {
+  display: grid;
+  gap: 10px;
+}
+
+.sol-skel-info-line {
+  block-size: 14px;
+  border-radius: 6px;
+}
+
+.sol-skel-info-line:nth-child(1) { inline-size: 68%; }
+.sol-skel-info-line:nth-child(2) { inline-size: 82%; }
+.sol-skel-info-line:nth-child(3) { inline-size: 54%; }
+
+.sol-skel-desc {
+  block-size: 52px;
+  border-radius: 8px;
+}
+
+.sol-skel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid #f3f4f6;
+}
+
+.sol-skel-action {
+  flex: 1 1 96px;
+  block-size: 38px;
+  border-radius: 8px;
+}
+
+/* Formulário nova/editar */
+.sol-skel-form-wrap {
+  display: grid;
+  gap: 24px;
+}
+
+.sol-skel-form-section {
+  background: #fff;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  padding: 24px;
+  display: grid;
+  gap: 18px;
+}
+
+.sol-skel-section-title {
+  inline-size: min(180px, 45%);
+  block-size: 22px;
+  border-radius: 6px;
+  margin-block-end: 4px;
+}
+
+.sol-skel-field {
+  block-size: 44px;
+  border-radius: 4px;
+}
+
+.sol-skel-field-tall {
+  block-size: 84px;
+  border-radius: 4px;
+}
+
+.sol-skel-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.sol-skel-back {
+  inline-size: 96px;
+  block-size: 20px;
+  border-radius: 6px;
+}
+
+.sol-skel-page-title {
+  inline-size: min(260px, 70%);
+  block-size: 30px;
+  border-radius: 8px;
+}
+
+.sol-skel-form-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-block-end: 8px;
+}
+
+/* Métricas IA */
+.sol-skel-metricas-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-block-end: 8px;
+}
+
+.sol-skel-metricas-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 14px;
+}
+
+.sol-skel-metrica-card {
+  block-size: 108px;
+  border-radius: 12px;
+}
+
+.sol-skel-table {
+  block-size: 280px;
+  border-radius: 12px;
+  margin-block-start: 8px;
+}
+
+/* Relatório */
+.sol-skel-relatorio-bar {
+  block-size: 52px;
+  border-radius: 10px;
+}
+
+.sol-skel-relatorio-tabs {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sol-skel-tab {
+  inline-size: 120px;
+  block-size: 38px;
+  border-radius: 8px;
+}
+
+.sol-skel-paragraph {
+  block-size: 14px;
+  border-radius: 6px;
+}
+
+.sol-skel-paragraph.wide { inline-size: 100%; }
+.sol-skel-paragraph.mid { inline-size: 88%; }
+.sol-skel-paragraph.short { inline-size: 62%; }
+
+.sol-skel-perfil {
+  block-size: 120px;
+  border-radius: 10px;
+  margin-block-start: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sol-skel {
+    animation: none;
+    background: #e5e7eb;
+  }
+}

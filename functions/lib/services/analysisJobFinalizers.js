@@ -3,9 +3,15 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.finalizeAnalysisJob = finalizeAnalysisJob;
 const firestore_1 = require("firebase-admin/firestore");
 const firestoreSanitizer_1 = require("./firestoreSanitizer");
+const analiseQueueService_1 = require("./analiseQueueService");
 const terminalState = (category) => category === "insufficient_credits" || category === "billing_disabled" || category === "quota_exceeded" ? "blocked" : "failed";
 async function finalizeAnalysisJob(params) {
     const db = (0, firestore_1.getFirestore)();
+    const jobPreview = await params.jobRef.get();
+    const createdBy = typeof jobPreview.data()?.createdBy === "string" ? jobPreview.data().createdBy : null;
+    const collection = params.solicitacaoCollection?.trim() ||
+        process.env.FIRESTORE_SOLICITACOES_COLLECTION?.trim() ||
+        "solicitacoes";
     await db.runTransaction(async (transaction) => {
         const [jobSnapshot, solicitacaoSnapshot] = await Promise.all([
             transaction.get(params.jobRef),
@@ -49,5 +55,14 @@ async function finalizeAnalysisJob(params) {
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         }));
     });
+    if (createdBy) {
+        await (0, analiseQueueService_1.clearRunningAndPromote)({
+            db,
+            collection,
+            userId: createdBy,
+            solicitacaoId: params.solicitacaoRef.id,
+            jobId: params.jobId,
+        });
+    }
 }
 //# sourceMappingURL=analysisJobFinalizers.js.map

@@ -8,6 +8,7 @@ import RelatorioViewer from '../components/RelatorioViewer'
 import ModalReanalise from '../components/ModalReanalise'
 import { useAnaliseJob } from '../context/AnaliseJobProvider'
 import { humanizeAnaliseErrorMessage } from '../utils/analiseErrorMessage'
+import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
 import './Solicitacoes.css'
 
 export default function Solicitacoes() {
@@ -52,6 +53,7 @@ export default function Solicitacoes() {
   const [aprovandoId, setAprovandoId] = useState<string | null>(null)
   const [rejeitandoId, setRejeitandoId] = useState<string | null>(null)
   const [localJobError, setLocalJobError] = useState<string | null>(null)
+  const [queueNotice, setQueueNotice] = useState<string | null>(null)
   const {
     analisandoId,
     jobError,
@@ -242,7 +244,7 @@ export default function Solicitacoes() {
     clearJobError()
 
     try {
-      const { jobId } = await iniciarAnaliseSolicitacao(
+      const outcome = await iniciarAnaliseSolicitacao(
         solicitacaoId,
         promptCustomizado,
         novosPDFs,
@@ -251,6 +253,16 @@ export default function Solicitacoes() {
       )
 
       setModalReanaliseAberto(null)
+
+      if (outcome.kind === 'queued') {
+        setLocalJobError(null)
+        setQueueNotice(
+          `"${solicitacao.titulo}" entrou na fila (posição ${outcome.position}). A análise atual não foi interrompida.`,
+        )
+        return
+      }
+
+      const { jobId } = outcome
       beginJob(solicitacaoId, jobId, {
         titulo: solicitacao.titulo,
         nomeConcessionaria: solicitacao.nomeConcessionaria,
@@ -342,14 +354,7 @@ export default function Solicitacoes() {
   }
 
   if (loading) {
-    return (
-      <div className="solicitacoes-container">
-        <div className="loading-container">
-          <div className="loading-spinner"></div>
-          <p>Carregando solicitações...</p>
-        </div>
-      </div>
-    )
+    return <SolicitacaoLoadingSkeleton variant="lista" label="Carregando solicitações" />
   }
 
   const erroAnaliseBanner = localJobError ?? (!overlayActive ? jobError : null)
@@ -373,6 +378,16 @@ export default function Solicitacoes() {
           <span>{error}</span>
           <button onClick={loadSolicitacoes} className="btn-retry">
             Tentar Novamente
+          </button>
+        </div>
+      )}
+
+      {queueNotice && (
+        <div className="success-message" role="status" style={{ marginBottom: 16, display: 'flex', gap: 12, alignItems: 'center' }}>
+          <Sparkles size={18} />
+          <span>{queueNotice}</span>
+          <button type="button" className="btn-retry" onClick={() => setQueueNotice(null)}>
+            Ok
           </button>
         </div>
       )}

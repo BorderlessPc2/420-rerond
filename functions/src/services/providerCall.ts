@@ -29,11 +29,29 @@ export async function providerCall(params: {
     });
   });
 
+  const keepaliveMs = 45_000;
+  const keepalive = setInterval(() => {
+    void params.jobRef
+      .update({
+        heartbeatAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      })
+      .catch(() => undefined);
+    void params.solicitacaoRef
+      .update({
+        heartbeatAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      })
+      .catch(() => undefined);
+  }, keepaliveMs);
+
   try {
     return await analyze(params.parts, params.options);
   } catch (error: unknown) {
     throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
       analysisFailure: classifyAnalysisError(error),
     });
+  } finally {
+    clearInterval(keepalive);
   }
 }

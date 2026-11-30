@@ -34,6 +34,7 @@ import {
   resolveTipoDocumentoSelection,
 } from '../config/tiposDocumento'
 import type { TipoDocumentoAnexo } from '../models/Solicitacao'
+import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
 import './NovaSolicitacao.css'
 import '../components/ConcessionariaPerfilResumo.css'
 
@@ -747,7 +748,7 @@ export default function NovaSolicitacao() {
               </button>
 
               {loadingPerfil && (
-                <p className="add-concessionaria-hint">Carregando perfil da concessionária...</p>
+                <SolicitacaoLoadingSkeleton variant="perfil" label="Carregando perfil da concessionária" />
               )}
 
               {selectedPerfil && (

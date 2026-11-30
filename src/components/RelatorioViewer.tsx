@@ -16,6 +16,7 @@ import {
   parseConformidadeChecklist,
 } from '../utils/checklistConformidade'
 import { useOverlayDismiss } from '../hooks/useOverlayDismiss'
+import SolicitacaoLoadingSkeleton from './solicitacao/SolicitacaoLoadingSkeleton'
 import './RelatorioViewer.css'
 
 const CHECKLIST_KEYS = [
@@ -402,6 +403,7 @@ export default function RelatorioViewer({
     if (!hasRelatorioPdf || !conformidadeItems) return null
     return (
       <RelatorioConformidadeView
+        compactLayout
         solicitacaoId={solicitacaoId!}
         titulo={titulo}
         checklistItems={conformidadeItems}
@@ -443,31 +445,87 @@ export default function RelatorioViewer({
         className={`relatorio-viewer-container ${hasConformidade ? 'relatorio-viewer-container-wide' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="relatorio-viewer-header">
+        <header className="relatorio-viewer-header">
           <div className="relatorio-viewer-heading">
             <h2>Análise de Conformidade</h2>
-            <p className="relatorio-viewer-subtitulo">{titulo}</p>
-            {tipoAnaliseNome && (
-              <span className="relatorio-viewer-tipo">
-                Tipo de análise: {tipoAnaliseNome}
-              </span>
-            )}
-            {tipoProjetoNome && (
-              <span className="relatorio-viewer-tipo">{tipoProjetoNome}</span>
-            )}
-            {badgeVersao && (
-              <span className={`relatorio-viewer-versao ${visualizandoHistorico ? 'historico' : 'atual'}`}>
-                <History size={12} />
-                {badgeVersao}
-              </span>
+            <p className="relatorio-viewer-subtitulo" title={titulo}>
+              {titulo}
+            </p>
+            <div className="relatorio-viewer-badges">
+              {tipoAnaliseNome && (
+                <span className="relatorio-viewer-tipo">
+                  Tipo de análise: {tipoAnaliseNome}
+                </span>
+              )}
+              {tipoProjetoNome && (
+                <span className="relatorio-viewer-tipo">{tipoProjetoNome}</span>
+              )}
+              {badgeVersao && (
+                <span className={`relatorio-viewer-versao ${visualizandoHistorico ? 'historico' : 'atual'}`}>
+                  <History size={12} />
+                  {badgeVersao}
+                </span>
+              )}
+            </div>
+          </div>
+          <button className="relatorio-viewer-close" onClick={onClose} aria-label="Fechar">
+            <X size={24} />
+          </button>
+        </header>
+
+        <div className="relatorio-viewer-chrome">
+          {mostrarSeletorVersao && (
+            carregandoVersoes ? (
+              <SolicitacaoLoadingSkeleton
+                variant="relatorio-bar"
+                label="Carregando histórico de versões da análise"
+                className="relatorio-versoes-skeleton"
+              />
+            ) : (
+              <div className="relatorio-versoes-inline">
+                <label htmlFor="relatorio-versao-select">Versão</label>
+                <select
+                  id="relatorio-versao-select"
+                  className="relatorio-versao-select"
+                  value={versaoSelecionada === 'atual' ? 'atual' : String(versaoSelecionada)}
+                  onChange={(e) => handleSelecionarVersao(e.target.value)}
+                >
+                  <option value="atual">
+                    Atual{versaoAtualNumero ? ` (v${versaoAtualNumero})` : ''}
+                  </option>
+                  {versoes
+                    .filter((v) => v.versao !== versaoAtualNumero)
+                    .map((v) => (
+                      <option key={v.id} value={String(v.versao)}>
+                        v{v.versao}
+                        {v.createdAt
+                          ? ` — ${v.createdAt.toLocaleString('pt-BR')}`
+                          : ''}
+                        {v.promptCustomizado ? ' · instrução' : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )
+          )}
+
+          <details className="relatorio-viewer-more">
+            <summary>Detalhes da análise</summary>
+            <p className="relatorio-distincao-hint">
+              O que você edita aqui muda a apresentação deste relatório. Não entra no aprendizado da IA.
+            </p>
+            {visualizandoHistorico && (
+              <p className="relatorio-versoes-hint">
+                Versão arquivada (somente leitura). Volte à versão atual para editar complementos ou
+                reanalisar.
+              </p>
             )}
             {(documentosProcessados?.length || goldenCaseIdsInjetados || feedbackIdsInjetados || assertividadeScore) && (
-              <details className="relatorio-viewer-trace">
-                <summary>Como esta análise foi montada</summary>
+              <div className="relatorio-viewer-trace">
                 {documentosProcessados && documentosProcessados.length > 0 && (
                   <p>
                     Documentos processados ({documentosProcessados.length}): {documentosProcessados.join(', ')}
-                    {documentosOmitidos && documentosOmitidos.length > 0 ? ` · Omitidos: ${documentosOmitidos.join(', ')}` : ''}
+                    {documentosOmitidos && documentosOmitidos.length > 0 ? ` · Omitidos: ${documentosOmitidos.join('; ')}` : ''}
                   </p>
                 )}
                 {(goldenCaseIdsInjetados != null || feedbackIdsInjetados != null) && (
@@ -483,54 +541,12 @@ export default function RelatorioViewer({
                     {assertividadeScore.casoId ? ` · ${assertividadeScore.casoId}` : ''}
                   </p>
                 )}
-              </details>
+              </div>
             )}
-          </div>
-          <button className="relatorio-viewer-close" onClick={onClose} aria-label="Fechar">
-            <X size={24} />
-          </button>
+          </details>
         </div>
 
-        {mostrarSeletorVersao && (
-          <div className="relatorio-versoes-bar">
-            <label htmlFor="relatorio-versao-select">
-              Histórico de versões
-              {carregandoVersoes ? ' (carregando…)' : ''}
-            </label>
-            <select
-              id="relatorio-versao-select"
-              className="relatorio-versao-select"
-              value={versaoSelecionada === 'atual' ? 'atual' : String(versaoSelecionada)}
-              onChange={(e) => handleSelecionarVersao(e.target.value)}
-            >
-              <option value="atual">
-                Versão atual{versaoAtualNumero ? ` (v${versaoAtualNumero})` : ''}
-              </option>
-              {versoes
-                .filter((v) => v.versao !== versaoAtualNumero)
-                .map((v) => (
-                  <option key={v.id} value={String(v.versao)}>
-                    v{v.versao}
-                    {v.createdAt
-                      ? ` — ${v.createdAt.toLocaleString('pt-BR')}`
-                      : ''}
-                    {v.promptCustomizado ? ' · com instrução' : ''}
-                  </option>
-                ))}
-            </select>
-            {visualizandoHistorico && (
-              <p className="relatorio-versoes-hint">
-                Visualização somente leitura da versão arquivada. Volte à versão atual para editar
-                complementos ou reanalisar.
-              </p>
-            )}
-          </div>
-        )}
-
-        <p className="relatorio-distincao-hint">
-          O que você edita aqui muda a apresentação deste relatório. Não entra no aprendizado da IA.
-        </p>
-
+        <div className="relatorio-viewer-body">
         {showTabs && (
           <div className="relatorio-tabs" role="tablist">
             {hasRelatorioPdf && (
@@ -569,7 +585,7 @@ export default function RelatorioViewer({
           </div>
         )}
 
-        <div className="relatorio-viewer-content">
+        <div className="relatorio-viewer-content" role="tabpanel">
           {showTabs ? (
             activeTab === 'relatorio' ? (
               renderRelatorioPdf()
@@ -614,6 +630,7 @@ export default function RelatorioViewer({
           ) : (
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{relatorioAtual}</ReactMarkdown>
           )}
+        </div>
         </div>
       </div>
     </div>

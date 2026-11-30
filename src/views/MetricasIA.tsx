@@ -13,6 +13,7 @@ import {
   Target,
 } from 'lucide-react'
 import type { SolicitacaoWithFiles } from '../models/Solicitacao'
+import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
 import { listFeedbacks } from '../services/feedback/feedbackService'
 import { listGoldenCases } from '../services/goldenCase/goldenCaseService'
 import { getAllSolicitacoes } from '../services/solicitacao/solicitacaoService'
@@ -285,11 +286,7 @@ export default function MetricasIA() {
   ).length
 
   if (loading) {
-    return (
-      <div className="metricas-ia">
-        <div className="metricas-ia-loading">Carregando métricas...</div>
-      </div>
-    )
+    return <SolicitacaoLoadingSkeleton variant="metricas" label="Carregando métricas de análise" />
   }
 
   return (

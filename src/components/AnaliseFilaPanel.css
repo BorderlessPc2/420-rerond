@@ -1,0 +1,125 @@
+.analise-fila-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1090;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(50vh, 420px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid #dbeafe;
+  background: #fff;
+  box-shadow: 0 16px 40px rgb(15 23 42 / 18%);
+}
+
+.analise-fila-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e5e7eb;
+  background: linear-gradient(180deg, #eff6ff, #fff);
+}
+
+.analise-fila-panel-header h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e3a8a;
+}
+
+.analise-fila-panel-header span {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.analise-fila-panel-body {
+  padding: 8px;
+  overflow-y: auto;
+}
+
+.analise-fila-running {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  font-size: 12px;
+  color: #166534;
+}
+
+.analise-fila-empty {
+  margin: 0;
+  padding: 10px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.analise-fila-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.analise-fila-item {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f9fafb;
+}
+
+.analise-fila-pos {
+  font-size: 11px;
+  font-weight: 800;
+  color: #475569;
+  text-align: center;
+}
+
+.analise-fila-copy strong {
+  display: block;
+  font-size: 12px;
+  color: #111827;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+
+.analise-fila-copy small {
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.analise-fila-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.analise-fila-actions button {
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: #374151;
+  font-size: 11px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.analise-fila-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.analise-fila-actions button.danger {
+  color: #b91c1c;
+  border-color: #fecaca;
+}

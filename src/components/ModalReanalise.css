@@ -67,9 +67,27 @@
 }
 
 .modal-reanalise-body {
+  position: relative;
   padding: 24px;
   overflow-y: auto;
   flex: 1;
+  min-height: 0;
+}
+
+.modal-reanalise-body.is-busy > :not(.modal-reanalise-loading) {
+  opacity: 0.35;
+  pointer-events: none;
+  user-select: none;
+}
+
+.modal-reanalise-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 20px 24px;
+  background: rgb(255 255 255 / 0.94);
+  backdrop-filter: blur(2px);
+  overflow-y: auto;
 }
 
 .modal-reanalise-description {

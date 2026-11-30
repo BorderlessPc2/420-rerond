@@ -22,6 +22,7 @@ import { getConcessionariaPerfilById } from '../services/concessionaria/concessi
 import { listOrganizacoes } from '../services/organizacao/organizacaoService'
 import type { Organizacao } from '../models/Organizacao'
 import { listTiposAnalise } from '../services/tipoAnalise/tipoAnaliseService'
+import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
 import './NovaSolicitacao.css'
 
 export default function EditarSolicitacao() {
@@ -297,9 +298,7 @@ export default function EditarSolicitacao() {
 
   if (loading) {
     return (
-      <div className="nova-solicitacao-container">
-        <p>Carregando solicitação...</p>
-      </div>
+      <SolicitacaoLoadingSkeleton variant="formulario" label="Carregando solicitação para edição" />
     )
   }
 

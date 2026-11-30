@@ -298,30 +298,6 @@ export default function AnaliseProgressOverlay({
           <img src="/logo420.png" alt="BaseInfra" className="apo-brand-logo" />
           <div className="apo-brand-actions">
             <span className="apo-brand-badge">Análise por IA</span>
-            {!isFailed && (
-              <>
-                <button
-                  type="button"
-                  className="apo-icon-btn"
-                  onClick={() => onMinimize?.()}
-                  aria-label="Minimizar e continuar navegando"
-                  title="Minimizar"
-                >
-                  <Minimize2 size={16} />
-                </button>
-                {onHide && (
-                  <button
-                    type="button"
-                    className="apo-icon-btn"
-                    onClick={onHide}
-                    aria-label="Ocultar análise em andamento"
-                    title="Ocultar"
-                  >
-                    <EyeOff size={16} />
-                  </button>
-                )}
-              </>
-            )}
             {isFailed && onDismiss && (
               <button
                 type="button"

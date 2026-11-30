@@ -286,12 +286,52 @@
   font-size: 13px;
   line-height: 1.55;
   color: var(--color-text);
-  max-height: 420px;
-  overflow: auto;
   padding: 12px 14px;
   background: linear-gradient(180deg, #fff 0%, var(--color-primary-50) 100%);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
+}
+
+.rc-view--modal {
+  gap: 12px;
+  min-height: 0;
+}
+
+.rc-view--modal .rc-header,
+.rc-view--modal .rc-meta-bar,
+.rc-view--modal .rc-summary-row {
+  display: none;
+}
+
+.rc-view--modal .rc-actions {
+  position: static;
+  z-index: auto;
+  margin: 0 0 4px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--color-border);
+  background: #fff;
+  backdrop-filter: none;
+}
+
+.rc-view--modal .rc-preview-parecer .rc-parecer-text {
+  max-height: none;
+  overflow: visible;
+  font-size: 14px;
+  line-height: 1.65;
+  padding: 14px 16px;
+}
+
+.rc-view--modal .rc-preview {
+  gap: 16px;
+}
+
+.rc-view--modal .rc-preview-card {
+  padding: 14px 16px;
+}
+
+.rc-view--modal .rc-preview-parecer h4 {
+  margin: 0 0 10px;
+  font-size: 15px;
 }
 
 .rc-preview-card {

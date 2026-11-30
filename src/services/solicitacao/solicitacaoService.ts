@@ -28,6 +28,7 @@ import { auth, db, functions, storage } from '../../lib/firebase'
 import {
   enqueueAnaliseJob,
   waitForAnaliseJob,
+  type EnqueueAnaliseResult,
 } from './analiseJobService'
 
 const COLLECTION_NAME =
@@ -716,7 +717,7 @@ export const iniciarAnaliseSolicitacao = async (
   novosPDFs?: File[],
   tiposProjetoPraComparar?: string[],
   escopoAnalise?: EscopoAnalise,
-): Promise<{ jobId: string; solicitacaoId: string }> => {
+): Promise<EnqueueAnaliseResult> => {
   if (novosPDFs?.length) {
     const solicitacaoAtual = await getSolicitacaoById(id)
     if (!solicitacaoAtual) {
@@ -754,13 +755,21 @@ export const analisarSolicitacaoComIA = async (
   escopoAnalise?: EscopoAnalise,
 ): Promise<SolicitacaoWithFiles> => {
   try {
-    const { jobId, solicitacaoId } = await iniciarAnaliseSolicitacao(
+    const outcome = await iniciarAnaliseSolicitacao(
       id,
       promptCustomizado,
       novosPDFs,
       tiposProjetoPraComparar,
       escopoAnalise,
     )
+
+    if (outcome.kind === 'queued') {
+      throw new Error(
+        `Análise enfileirada na posição ${outcome.position}. Aguarde a conclusão da análise em andamento.`,
+      )
+    }
+
+    const { jobId, solicitacaoId } = outcome
 
     await waitForAnaliseJob(solicitacaoId, jobId)
 

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.formatarRelatorioComplementos = exports.continueAnaliseJob = exports.watchdogAnaliseJobs = exports.processAnaliseJob = exports.analisarSolicitacao = void 0;
+exports.formatarRelatorioComplementos = exports.continueAnaliseJob = exports.watchdogAnaliseJobs = exports.processAnaliseJob = exports.gerenciarFilaAnalise = exports.analisarSolicitacao = void 0;
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
 const storage_1 = require("firebase-admin/storage");
@@ -14,6 +14,7 @@ const prompts_1 = require("./config/prompts");
 const normasService_2 = require("./services/normasService");
 const analiseJobProcessor_1 = require("./services/analiseJobProcessor");
 const analysisJobFinalizers_1 = require("./services/analysisJobFinalizers");
+const analiseQueueService_1 = require("./services/analiseQueueService");
 const analysisPolicy_1 = require("./services/analysisPolicy");
 const evidenceVerifier_1 = require("./services/pipeline/evidenceVerifier");
 const documentPriority_1 = require("./services/pipeline/documentPriority");
@@ -26,6 +27,16 @@ const app = (0, app_1.initializeApp)();
 const db = (0, firestore_1.getFirestore)(app);
 const storage = (0, storage_1.getStorage)(app);
 const openaiApiKey = (0, params_1.defineSecret)("OPENAI_API_KEY");
+const openaiModel = (0, params_1.defineString)("OPENAI_MODEL", {
+    default: "gpt-4.1",
+    description: "Modelo OpenAI para análises (recomendado: gpt-4.1, janela ampla).",
+});
+/** Garante OPENAI_MODEL nas Functions a partir do parâmetro deployado (evita gpt-4o legado). */
+function applyOpenAiRuntimeParams() {
+    const model = openaiModel.value()?.trim();
+    if (model)
+        process.env.OPENAI_MODEL = model;
+}
 const COLLECTION = process.env.FIRESTORE_SOLICITACOES_COLLECTION?.trim() || "solicitacoes";
 const VALID_TIPOS = ["pit", "obra_per", "obra_nao_per"];
 function isValidTipo(value) {
@@ -275,81 +286,62 @@ exports.analisarSolicitacao = (0, https_1.onCall)({
             return { jobId: activeJobId, solicitacaoId, reused: true };
         }
     }
-    const jobRef = docRef.collection("analiseJobs").doc();
-    const jobId = jobRef.id;
-    const created = await db.runTransaction(async (transaction) => {
-        const current = await transaction.get(docRef);
-        const currentData = current.data() ?? {};
-        const currentJobId = currentData.activeAnaliseJobId
-            ? String(currentData.activeAnaliseJobId)
-            : null;
-        const currentStatus = currentData.analiseJobStatus
-            ? String(currentData.analiseJobStatus)
-            : null;
-        if (currentJobId && currentStatus && activeStates.has(currentStatus)) {
-            const currentJobRef = docRef.collection("analiseJobs").doc(currentJobId);
-            const currentJobSnapshot = await transaction.get(currentJobRef);
-            const currentJob = currentJobSnapshot.data() ?? {};
-            const heartbeatAt = currentJob.heartbeatAt?.toMillis?.() ?? currentJob.updatedAt?.toMillis?.() ?? 0;
-            const deadlineAt = currentJob.deadlineAt?.toMillis?.() ?? 0;
-            const stale = (0, analysisPolicy_1.isJobStale)(currentStatus, heartbeatAt) || Boolean(deadlineAt && deadlineAt <= Date.now());
-            if (!stale)
-                return false;
-            transaction.update(currentJobRef, (0, firestoreSanitizer_1.sanitizeForFirestore)({
-                state: "stale",
-                progress: 0,
-                stage: "stale",
-                error: { code: "job_stale", message: "A análise anterior foi interrompida por falta de atualização dentro do prazo." },
-                failureCategory: deadlineAt && deadlineAt <= Date.now() ? "unknown" : "connection_error",
-                retryable: false,
-                completedAt: firestore_1.FieldValue.serverTimestamp(),
-                updatedAt: firestore_1.FieldValue.serverTimestamp(),
-            }));
-        }
-        transaction.set(jobRef, (0, firestoreSanitizer_1.sanitizeForFirestore)({
-            id: jobId,
-            solicitacaoId,
-            state: "queued",
-            progress: 12,
-            stage: "prep",
-            promptCustomizado: promptCustomizado ?? null,
-            tiposProjetoPraComparar,
-            escopoAnalise,
-            createdBy: request.auth.uid,
-            phase: "initial",
-            createdAt: firestore_1.FieldValue.serverTimestamp(),
-            updatedAt: firestore_1.FieldValue.serverTimestamp(),
-            heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
-            deadlineAt: new Date(Date.now() + analysisPolicy_1.JOB_LIMITS.absoluteDeadlineMs),
-            attemptCount: 0,
-            retryCount: 0,
-            continuationCount: 0,
-            providerCallCount: 0,
-            manualRetryCount: 0,
-            maxRetries: analysisPolicy_1.JOB_LIMITS.maxRetries,
-            maxContinuations: analysisPolicy_1.JOB_LIMITS.maxContinuations,
-            maxProviderCalls: analysisPolicy_1.JOB_LIMITS.maxProviderCalls,
-            retryable: true,
-            failureCategory: null,
-        }));
-        transaction.update(docRef, (0, firestoreSanitizer_1.sanitizeForFirestore)({
-            activeAnaliseJobId: jobId,
-            analiseJobStatus: "queued",
-            analiseJobProgress: 12,
-            updatedAt: firestore_1.FieldValue.serverTimestamp(),
-        }));
-        return true;
+    const titulo = typeof data.titulo === "string" ? data.titulo : "";
+    const outcome = await (0, analiseQueueService_1.enqueueOrStartAnalise)({
+        db,
+        collection: COLLECTION,
+        solicitacaoId,
+        userId: request.auth.uid,
+        titulo,
+        promptCustomizado,
+        tiposProjetoPraComparar,
+        escopoAnalise,
+        solicitacaoHasActiveJob: false,
+        activeJobId: null,
     });
-    if (!created) {
-        const current = await docRef.get();
-        const currentData = current.data() ?? {};
+    if (outcome.kind === "queued") {
         return {
-            jobId: String(currentData.activeAnaliseJobId),
-            solicitacaoId,
-            reused: true,
+            solicitacaoId: outcome.solicitacaoId,
+            queued: true,
+            queueItemId: outcome.queueItemId,
+            position: outcome.position,
         };
     }
-    return { jobId, solicitacaoId, reused: false };
+    return {
+        jobId: outcome.jobId,
+        solicitacaoId: outcome.solicitacaoId,
+        reused: Boolean(outcome.reused),
+    };
+});
+exports.gerenciarFilaAnalise = (0, https_1.onCall)({
+    region: "southamerica-east1",
+    timeoutSeconds: 30,
+    memory: "256MiB",
+}, async (request) => {
+    if (!request.auth) {
+        throw new https_1.HttpsError("unauthenticated", "Autenticação obrigatória.");
+    }
+    const action = String(request.data?.action ?? "").trim();
+    const userId = request.auth.uid;
+    if (action === "remove") {
+        const queueItemId = String(request.data?.queueItemId ?? "").trim();
+        if (!queueItemId) {
+            throw new https_1.HttpsError("invalid-argument", "queueItemId é obrigatório.");
+        }
+        await (0, analiseQueueService_1.removeFromQueue)(userId, queueItemId);
+        return { ok: true };
+    }
+    if (action === "reorder") {
+        const queueItemIds = Array.isArray(request.data?.queueItemIds)
+            ? request.data.queueItemIds.map((item) => String(item).trim()).filter(Boolean)
+            : [];
+        if (queueItemIds.length === 0) {
+            throw new https_1.HttpsError("invalid-argument", "queueItemIds é obrigatório.");
+        }
+        await (0, analiseQueueService_1.reorderQueue)(userId, queueItemIds);
+        return { ok: true };
+    }
+    throw new https_1.HttpsError("invalid-argument", "action inválida. Use remove ou reorder.");
 });
 exports.processAnaliseJob = (0, firestore_2.onDocumentCreated)({
     document: `${COLLECTION}/{solicitacaoId}/analiseJobs/{jobId}`,
@@ -383,6 +375,7 @@ exports.processAnaliseJob = (0, firestore_2.onDocumentCreated)({
     const jobId = String(event.params.jobId ?? "");
     if (!solicitacaoId || !jobId)
         return;
+    applyOpenAiRuntimeParams();
     await (0, analiseJobProcessor_1.runAnaliseJob)({
         solicitacaoId,
         jobId,
@@ -560,6 +553,7 @@ exports.continueAnaliseJob = (0, firestore_2.onDocumentUpdated)({
         });
         return;
     }
+    applyOpenAiRuntimeParams();
     await (0, analiseJobProcessor_1.runAnaliseJob)({
         solicitacaoId,
         jobId,
@@ -613,6 +607,7 @@ exports.formatarRelatorioComplementos = (0, https_1.onCall)({
     if (!apiKey) {
         throw new https_1.HttpsError("failed-precondition", "OPENAI_API_KEY não configurada.");
     }
+    applyOpenAiRuntimeParams();
     (0, openaiService_1.initOpenAI)(apiKey);
     const docRef = db.collection(COLLECTION).doc(solicitacaoId);
     const snapshot = await docRef.get();

@@ -60,6 +60,8 @@ export interface RelatorioConformidadeViewProps {
   analisadoEm?: Date | string | null
   dadosExtraidos?: DadosExtraidosAnalise | null
   conferenciaInputs?: ConferenciaInput[]
+  /** Layout enxuto dentro do modal de relatório (mais espaço para leitura). */
+  compactLayout?: boolean
 }
 
 type ViewMode = 'preview' | 'edit'
@@ -284,7 +286,7 @@ export default function RelatorioConformidadeView(props: RelatorioConformidadeVi
   }
 
   return (
-    <div className="rc-view">
+    <div className={`rc-view${props.compactLayout ? ' rc-view--modal' : ''}`}>
       <header className="rc-header">
         <div className="rc-brand">
           <img

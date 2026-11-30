@@ -87,6 +87,15 @@ import { classifyAnalysisError } from "./analysisPolicy";
 import { canStartAnaliseJob } from "./jobGuards";
 import { finalizeAnalysisJob } from "./analysisJobFinalizers";
 import { providerCall } from "./providerCall";
+import {
+  BATCH_MAX_BYTES,
+  BATCH_MAX_ITEMS,
+  BATCH_MAX_TOKENS,
+  maxOutputTokensPerBatch,
+  PDF_PART_MAX_BYTES,
+  PDF_PART_MAX_TOKENS,
+  CONTINUATION_RUNTIME_BUDGET_MS,
+} from "../config/analysisLimits";
 
 export type AnaliseJobState =
   | "uploaded"
@@ -99,13 +108,6 @@ export type AnaliseJobState =
 
 const MAX_PDFS_PROJETO = 18;
 const MAX_PDF_SIZE_BYTES = 35 * 1024 * 1024;
-/** Orcamento por lote de PDFs do projeto (folga para normas/perfil e limite de tokens). */
-const BATCH_MAX_TOKENS = 120_000;
-const BATCH_MAX_BYTES = 12 * 1024 * 1024;
-const BATCH_MAX_ITEMS = 3;
-/** Fatias de PDF grande: alvo por parte (cabe no lote com normas + prompt). */
-const PDF_PART_MAX_BYTES = 10 * 1024 * 1024;
-const PDF_PART_MAX_TOKENS = 100_000;
 const DOCUMENT_RAG_MAX_PDFS = 6;
 const DOCUMENT_RAG_MAX_CHUNKS = 12;
 const DOCUMENT_RAG_MAX_BYTES_PER_PDF = 8 * 1024 * 1024;
@@ -114,7 +116,6 @@ const ANALYSIS_RETRY_MAX_ATTEMPTS = 6;
 const ANALYSIS_RETRY_BASE_DELAY_MS = 2500;
 const RATE_LIMIT_FALLBACK_MAX_DEPTH = 4;
 const RATE_LIMIT_COOLDOWN_MS = 15000;
-const CONTINUATION_RUNTIME_BUDGET_MS = 7.5 * 60 * 1000;
 const VALID_TIPOS: TipoRelatorio[] = ["pit", "obra_per", "obra_nao_per"];
 
 /** Lazy: evita getStorage() no import (quebra análise do deploy antes do initializeApp). */
@@ -1019,7 +1020,7 @@ export async function runAnaliseJob(params: {
         rag: documentRagBlock.length / 4,
         pdf: BATCH_MAX_TOKENS,
       },
-      outputReserve: isProfile ? 20000 : 16000,
+      outputReserve: maxOutputTokensPerBatch(isProfile),
     });
     const limitContextBlock = (value: string, tokens: number) =>
       value.length <= tokens * 4 ? value : `${value.slice(0, Math.max(0, tokens * 4 - 1))}…`;
@@ -1155,7 +1156,7 @@ export async function runAnaliseJob(params: {
         .filter((index) => Number.isInteger(index) && index >= 0),
     );
 
-    const maxOut = isProfile ? 20000 : 16000;
+    const maxOut = maxOutputTokensPerBatch(isProfile);
 
     const appendPdfParts = (
       parts: InputPart[],
@@ -1450,7 +1451,7 @@ export async function runAnaliseJob(params: {
             jobRef,
             solicitacaoRef,
             parts: [buildTextInput(synthPrompt)],
-            options: { maxOutputTokens: Math.min(maxOut, 12000), temperature: 0.1 },
+            options: { maxOutputTokens: maxOut, temperature: 0.1 },
           }),
           {
             maxAttempts: 4,

@@ -4,7 +4,7 @@ import { getStorage } from "firebase-admin/storage";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
-import { defineSecret } from "firebase-functions/params";
+import { defineSecret, defineString } from "firebase-functions/params";
 
 import {
   initOpenAI,
@@ -47,6 +47,11 @@ import {
 } from "./services/concessionariaPerfilService";
 import { runAnaliseJob } from "./services/analiseJobProcessor";
 import { finalizeAnalysisJob } from "./services/analysisJobFinalizers";
+import {
+  enqueueOrStartAnalise,
+  removeFromQueue,
+  reorderQueue,
+} from "./services/analiseQueueService";
 import { JOB_LIMITS, canContinueJob, isJobStale, classifyAnalysisError, resolveContinuationHalt } from "./services/analysisPolicy";
 import { verificarEvidencias } from "./services/pipeline/evidenceVerifier";
 import { selectDocumentosPorPrioridade } from "./services/pipeline/documentPriority";
@@ -66,6 +71,16 @@ const db = getFirestore(app);
 const storage = getStorage(app);
 
 const openaiApiKey = defineSecret("OPENAI_API_KEY");
+const openaiModel = defineString("OPENAI_MODEL", {
+  default: "gpt-4.1",
+  description: "Modelo OpenAI para análises (recomendado: gpt-4.1, janela ampla).",
+});
+
+/** Garante OPENAI_MODEL nas Functions a partir do parâmetro deployado (evita gpt-4o legado). */
+function applyOpenAiRuntimeParams(): void {
+  const model = openaiModel.value()?.trim();
+  if (model) process.env.OPENAI_MODEL = model;
+}
 
 const COLLECTION =
   process.env.FIRESTORE_SOLICITACOES_COLLECTION?.trim() || "solicitacoes";
@@ -406,84 +421,73 @@ export const analisarSolicitacao = onCall(
       }
     }
 
-    const jobRef = docRef.collection("analiseJobs").doc();
-    const jobId = jobRef.id;
+    const titulo = typeof data.titulo === "string" ? data.titulo : "";
 
-    const created = await db.runTransaction(async (transaction) => {
-      const current = await transaction.get(docRef);
-      const currentData = current.data() ?? {};
-      const currentJobId = currentData.activeAnaliseJobId
-        ? String(currentData.activeAnaliseJobId)
-        : null;
-        const currentStatus = currentData.analiseJobStatus
-        ? String(currentData.analiseJobStatus)
-        : null;
-      if (currentJobId && currentStatus && activeStates.has(currentStatus)) {
-        const currentJobRef = docRef.collection("analiseJobs").doc(currentJobId);
-        const currentJobSnapshot = await transaction.get(currentJobRef);
-        const currentJob = currentJobSnapshot.data() ?? {};
-        const heartbeatAt = currentJob.heartbeatAt?.toMillis?.() ?? currentJob.updatedAt?.toMillis?.() ?? 0;
-        const deadlineAt = currentJob.deadlineAt?.toMillis?.() ?? 0;
-        const stale = isJobStale(currentStatus, heartbeatAt) || Boolean(deadlineAt && deadlineAt <= Date.now());
-        if (!stale) return false;
-        transaction.update(currentJobRef, sanitizeForFirestore({
-          state: "stale",
-          progress: 0,
-          stage: "stale",
-          error: { code: "job_stale", message: "A análise anterior foi interrompida por falta de atualização dentro do prazo." },
-          failureCategory: deadlineAt && deadlineAt <= Date.now() ? "unknown" : "connection_error",
-          retryable: false,
-          completedAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        }));
-      }
-
-      transaction.set(jobRef, sanitizeForFirestore({
-        id: jobId,
-        solicitacaoId,
-        state: "queued",
-        progress: 12,
-        stage: "prep",
-        promptCustomizado: promptCustomizado ?? null,
-        tiposProjetoPraComparar,
-        escopoAnalise,
-        createdBy: request.auth!.uid,
-        phase: "initial",
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-        heartbeatAt: FieldValue.serverTimestamp(),
-        deadlineAt: new Date(Date.now() + JOB_LIMITS.absoluteDeadlineMs),
-        attemptCount: 0,
-        retryCount: 0,
-        continuationCount: 0,
-        providerCallCount: 0,
-        manualRetryCount: 0,
-        maxRetries: JOB_LIMITS.maxRetries,
-        maxContinuations: JOB_LIMITS.maxContinuations,
-        maxProviderCalls: JOB_LIMITS.maxProviderCalls,
-        retryable: true,
-        failureCategory: null,
-      }));
-      transaction.update(docRef, sanitizeForFirestore({
-        activeAnaliseJobId: jobId,
-        analiseJobStatus: "queued",
-        analiseJobProgress: 12,
-        updatedAt: FieldValue.serverTimestamp(),
-      }));
-      return true;
+    const outcome = await enqueueOrStartAnalise({
+      db,
+      collection: COLLECTION,
+      solicitacaoId,
+      userId: request.auth!.uid,
+      titulo,
+      promptCustomizado,
+      tiposProjetoPraComparar,
+      escopoAnalise,
+      solicitacaoHasActiveJob: false,
+      activeJobId: null,
     });
 
-    if (!created) {
-      const current = await docRef.get();
-      const currentData = current.data() ?? {};
+    if (outcome.kind === "queued") {
       return {
-        jobId: String(currentData.activeAnaliseJobId),
-        solicitacaoId,
-        reused: true,
+        solicitacaoId: outcome.solicitacaoId,
+        queued: true,
+        queueItemId: outcome.queueItemId,
+        position: outcome.position,
       };
     }
 
-    return { jobId, solicitacaoId, reused: false };
+    return {
+      jobId: outcome.jobId,
+      solicitacaoId: outcome.solicitacaoId,
+      reused: Boolean(outcome.reused),
+    };
+  },
+);
+
+export const gerenciarFilaAnalise = onCall(
+  {
+    region: "southamerica-east1",
+    timeoutSeconds: 30,
+    memory: "256MiB",
+  },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
+    }
+
+    const action = String(request.data?.action ?? "").trim();
+    const userId = request.auth.uid;
+
+    if (action === "remove") {
+      const queueItemId = String(request.data?.queueItemId ?? "").trim();
+      if (!queueItemId) {
+        throw new HttpsError("invalid-argument", "queueItemId é obrigatório.");
+      }
+      await removeFromQueue(userId, queueItemId);
+      return { ok: true };
+    }
+
+    if (action === "reorder") {
+      const queueItemIds = Array.isArray(request.data?.queueItemIds)
+        ? request.data.queueItemIds.map((item: unknown) => String(item).trim()).filter(Boolean)
+        : [];
+      if (queueItemIds.length === 0) {
+        throw new HttpsError("invalid-argument", "queueItemIds é obrigatório.");
+      }
+      await reorderQueue(userId, queueItemIds);
+      return { ok: true };
+    }
+
+    throw new HttpsError("invalid-argument", "action inválida. Use remove ou reorder.");
   },
 );
 
@@ -523,6 +527,7 @@ export const processAnaliseJob = onDocumentCreated(
     const jobId = String(event.params.jobId ?? "");
     if (!solicitacaoId || !jobId) return;
 
+    applyOpenAiRuntimeParams();
     await runAnaliseJob({
       solicitacaoId,
       jobId,
@@ -703,6 +708,7 @@ export const continueAnaliseJob = onDocumentUpdated(
       return;
     }
 
+    applyOpenAiRuntimeParams();
     await runAnaliseJob({
       solicitacaoId,
       jobId,
@@ -781,6 +787,7 @@ export const formatarRelatorioComplementos = onCall(
         "OPENAI_API_KEY não configurada.",
       );
     }
+    applyOpenAiRuntimeParams();
     initOpenAI(apiKey);
 
     const docRef = db.collection(COLLECTION).doc(solicitacaoId);

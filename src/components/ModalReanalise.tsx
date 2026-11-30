@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { X, Sparkles, Upload, FileText } from 'lucide-react'
 import type { EscopoAnalise } from '../models/Solicitacao'
 import { useOverlayDismiss } from '../hooks/useOverlayDismiss'
+import SolicitacaoLoadingSkeleton from './solicitacao/SolicitacaoLoadingSkeleton'
 import './ModalReanalise.css'
 
 const TIPOS_PROJETO_OPTIONS = [
@@ -158,7 +159,15 @@ export default function ModalReanalise({
           </button>
         </div>
 
-        <div className="modal-reanalise-body">
+        <div className={`modal-reanalise-body${loading ? ' is-busy' : ''}`}>
+          {loading && (
+            <div className="modal-reanalise-loading" aria-busy="true" aria-live="polite">
+              <SolicitacaoLoadingSkeleton
+                variant="relatorio-conteudo"
+                label="Preparando análise com IA"
+              />
+            </div>
+          )}
           <p className="modal-reanalise-description">
             {primeiraAnalise ? (
               <>

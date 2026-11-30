@@ -27,15 +27,9 @@ const analysisPolicy_1 = require("./analysisPolicy");
 const jobGuards_1 = require("./jobGuards");
 const analysisJobFinalizers_1 = require("./analysisJobFinalizers");
 const providerCall_1 = require("./providerCall");
+const analysisLimits_1 = require("../config/analysisLimits");
 const MAX_PDFS_PROJETO = 18;
 const MAX_PDF_SIZE_BYTES = 35 * 1024 * 1024;
-/** Orcamento por lote de PDFs do projeto (folga para normas/perfil e limite de tokens). */
-const BATCH_MAX_TOKENS = 120_000;
-const BATCH_MAX_BYTES = 12 * 1024 * 1024;
-const BATCH_MAX_ITEMS = 3;
-/** Fatias de PDF grande: alvo por parte (cabe no lote com normas + prompt). */
-const PDF_PART_MAX_BYTES = 10 * 1024 * 1024;
-const PDF_PART_MAX_TOKENS = 100_000;
 const DOCUMENT_RAG_MAX_PDFS = 6;
 const DOCUMENT_RAG_MAX_CHUNKS = 12;
 const DOCUMENT_RAG_MAX_BYTES_PER_PDF = 8 * 1024 * 1024;
@@ -44,7 +38,6 @@ const ANALYSIS_RETRY_MAX_ATTEMPTS = 6;
 const ANALYSIS_RETRY_BASE_DELAY_MS = 2500;
 const RATE_LIMIT_FALLBACK_MAX_DEPTH = 4;
 const RATE_LIMIT_COOLDOWN_MS = 15000;
-const CONTINUATION_RUNTIME_BUDGET_MS = 7.5 * 60 * 1000;
 const VALID_TIPOS = ["pit", "obra_per", "obra_nao_per"];
 /** Lazy: evita getStorage() no import (quebra análise do deploy antes do initializeApp). */
 function getBucket() {
@@ -477,8 +470,8 @@ async function runAnaliseJob(params) {
         lastStage = "extract";
         // Fatia PDFs grandes em partes por páginas (overlap) para não estourar contexto.
         const splitOpts = {
-            maxBytesPerPart: PDF_PART_MAX_BYTES,
-            maxTokensPerPart: PDF_PART_MAX_TOKENS,
+            maxBytesPerPart: analysisLimits_1.PDF_PART_MAX_BYTES,
+            maxTokensPerPart: analysisLimits_1.PDF_PART_MAX_TOKENS,
             overlapPages: 1,
             maxParts: 8,
         };
@@ -783,7 +776,7 @@ async function runAnaliseJob(params) {
             }
         }
         const contextBudget = (0, contextBudget_1.allocateContextBudget)({
-            maxTokens: BATCH_MAX_TOKENS,
+            maxTokens: analysisLimits_1.BATCH_MAX_TOKENS,
             blocks: {
                 system: systemPrompt.length / 4,
                 requisitos: requisitosFormatados.length / 4,
@@ -792,9 +785,9 @@ async function runAnaliseJob(params) {
                 golden: goldenBlock.length / 4,
                 feedback: feedbackBlock.length / 4,
                 rag: documentRagBlock.length / 4,
-                pdf: BATCH_MAX_TOKENS,
+                pdf: analysisLimits_1.BATCH_MAX_TOKENS,
             },
-            outputReserve: isProfile ? 20000 : 16000,
+            outputReserve: (0, analysisLimits_1.maxOutputTokensPerBatch)(isProfile),
         });
         const limitContextBlock = (value, tokens) => value.length <= tokens * 4 ? value : `${value.slice(0, Math.max(0, tokens * 4 - 1))}…`;
         const budgetedMemory = limitContextBlock(contextoMemoriaAnterior ?? "", contextBudget.blocks.memoria);
@@ -841,9 +834,9 @@ async function runAnaliseJob(params) {
         }));
         const plannedBatches = escopoAnalise.incluirDocumentosProjeto && pdfBuffers.length > 0
             ? (0, pipeline_1.planDocumentBatches)(pdfItemsForPlan, {
-                maxTokensPerBatch: BATCH_MAX_TOKENS,
-                maxBytesPerBatch: BATCH_MAX_BYTES,
-                maxItemsPerBatch: BATCH_MAX_ITEMS,
+                maxTokensPerBatch: analysisLimits_1.BATCH_MAX_TOKENS,
+                maxBytesPerBatch: analysisLimits_1.BATCH_MAX_BYTES,
+                maxItemsPerBatch: analysisLimits_1.BATCH_MAX_ITEMS,
             })
             : [{ batchIndex: 0, items: [], estimatedTokens: 0, totalBytes: 0 }];
         await jobRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({
@@ -882,7 +875,7 @@ async function runAnaliseJob(params) {
         const completedSourceBatches = new Set(batchResults
             .map((saved) => saved.batchIndex)
             .filter((index) => Number.isInteger(index) && index >= 0));
-        const maxOut = isProfile ? 20000 : 16000;
+        const maxOut = (0, analysisLimits_1.maxOutputTokensPerBatch)(isProfile);
         const appendPdfParts = (parts, sourcePdfs) => {
             for (const pdf of sourcePdfs) {
                 parts.push((0, openaiService_1.buildFileInput)(pdf.filename, pdf.buffer));
@@ -941,7 +934,7 @@ async function runAnaliseJob(params) {
                         const only = sourcePdfs[0];
                         const finer = await (0, pipeline_1.splitPdfByPages)(only.buffer, only.sourceFilename || only.filename, {
                             maxBytesPerPart: Math.max(2 * 1024 * 1024, Math.floor(only.buffer.length / 2)),
-                            maxTokensPerPart: Math.max(25_000, Math.floor(PDF_PART_MAX_TOKENS / 3)),
+                            maxTokensPerPart: Math.max(25_000, Math.floor(analysisLimits_1.PDF_PART_MAX_TOKENS / 3)),
                             overlapPages: 1,
                             maxParts: 8,
                         });
@@ -988,7 +981,7 @@ async function runAnaliseJob(params) {
                     const only = sourcePdfs[0];
                     const finer = await (0, pipeline_1.splitPdfByPages)(only.buffer, only.sourceFilename || only.filename, {
                         maxBytesPerPart: Math.max(4 * 1024 * 1024, Math.floor(only.buffer.length / 2)),
-                        maxTokensPerPart: Math.max(40_000, Math.floor(PDF_PART_MAX_TOKENS / 2)),
+                        maxTokensPerPart: Math.max(40_000, Math.floor(analysisLimits_1.PDF_PART_MAX_TOKENS / 2)),
                         overlapPages: 1,
                         maxParts: 4,
                     });
@@ -1073,7 +1066,7 @@ async function runAnaliseJob(params) {
                 updatedAt: firestore_1.FieldValue.serverTimestamp(),
             }));
             const hasMoreBatches = i < plannedBatches.length - 1;
-            if (hasMoreBatches && Date.now() - startedMs > CONTINUATION_RUNTIME_BUDGET_MS) {
+            if (hasMoreBatches && Date.now() - startedMs > analysisLimits_1.CONTINUATION_RUNTIME_BUDGET_MS) {
                 await updateJob(jobRef, solicitacaoRef, "queued", progress, "continuation", {
                     continuation: {
                         requested: true,
@@ -1102,7 +1095,7 @@ async function runAnaliseJob(params) {
                     jobRef,
                     solicitacaoRef,
                     parts: [(0, openaiService_1.buildTextInput)(synthPrompt)],
-                    options: { maxOutputTokens: Math.min(maxOut, 12000), temperature: 0.1 },
+                    options: { maxOutputTokens: maxOut, temperature: 0.1 },
                 }), {
                     maxAttempts: 4,
                     baseDelayMs: ANALYSIS_RETRY_BASE_DELAY_MS,

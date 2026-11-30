@@ -28,6 +28,21 @@ async function providerCall(params) {
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         });
     });
+    const keepaliveMs = 45_000;
+    const keepalive = setInterval(() => {
+        void params.jobRef
+            .update({
+            heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        })
+            .catch(() => undefined);
+        void params.solicitacaoRef
+            .update({
+            heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        })
+            .catch(() => undefined);
+    }, keepaliveMs);
     try {
         return await (0, openaiService_1.analyze)(params.parts, params.options);
     }
@@ -35,6 +50,9 @@ async function providerCall(params) {
         throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
             analysisFailure: (0, analysisPolicy_1.classifyAnalysisError)(error),
         });
+    }
+    finally {
+        clearInterval(keepalive);
     }
 }
 //# sourceMappingURL=providerCall.js.map
