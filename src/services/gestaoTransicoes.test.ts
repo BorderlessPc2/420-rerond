@@ -31,15 +31,25 @@ describe('gestaoTransicoes', () => {
   })
 
   it('rejeita conclusão operacional com pendências nos pontos', () => {
-    expect(validarTransicao('homologacao', 'aprovado_concessionaria', 'concluido', 'concluido', 'Encerramento', [{}, { resultado: 'aprovado_implantacao' }])).toMatch(/Conclusão bloqueada/)
+    expect(validarTransicao('fiscalizacao', 'em_andamento', 'concluido', 'concluido', 'Encerramento', [{}, { resultado: 'aprovado_implantacao' }])).toMatch(/Conclusão bloqueada/)
   })
 
   it('impede retrocesso de protocolo concluído', () => {
     expect(validarTransicao('concluido', 'concluido', 'homologacao', 'em_andamento', 'Reabrir', [])).toMatch(/concluído não pode retroceder/)
   })
 
-  it('lista etapas permitidas a partir da etapa atual', () => {
-    expect(listarEtapasPermitidas('fase_1')).toEqual(['fase_1', 'fase_2', 'homologacao', 'concluido'])
+  it('permite reinício do grafo para elaboração', () => {
+    expect(validarTransicao('reorganizacao_cronograma', 'em_andamento', 'elaboracao', 'em_andamento', 'Nova rodada', [])).toBeNull()
+    expect(validarTransicao('fase_1_correcao', 'em_correcao', 'elaboracao', 'em_andamento', 'Recomeço', [])).toBeNull()
+  })
+
+  it('bloqueia volta fora do grafo', () => {
+    expect(validarTransicao('fiscalizacao', 'em_andamento', 'elaboracao', 'em_andamento', 'Inválido', [])).toMatch(/não permitida/)
+  })
+
+  it('lista destinos do grafo, não só índice linear', () => {
+    expect(listarEtapasPermitidas('analise_tecnica')).toEqual(expect.arrayContaining(['correcao_interna', 'protocolo_concessionaria']))
+    expect(listarEtapasPermitidas('homologacao')).toEqual(['homologacao', 'cpeu'])
     expect(listarEtapasPermitidas('concluido')).toEqual(['concluido'])
   })
 
@@ -53,14 +63,14 @@ describe('gestaoTransicoes', () => {
   it('descreve transição válida e pendências de conclusão', () => {
     const ok = descreverTransicao('fase_1', 'em_andamento', 'fase_1', 'em_analise', '', [])
     expect(ok.valido).toBe(true)
-    const bloqueada = descreverTransicao('homologacao', 'aprovado_concessionaria', 'concluido', 'concluido', 'Fim', [{}, {}])
+    const bloqueada = descreverTransicao('fiscalizacao', 'em_andamento', 'concluido', 'concluido', 'Fim', [{}, {}])
     expect(bloqueada.valido).toBe(false)
     expect(bloqueada.pontosSemResultado).toBe(2)
   })
 
-  it('aplica intenções de correção e avanço de etapa', () => {
+  it('aplica intenções de correção e avanço de etapa pelo grafo', () => {
     expect(aplicarIntencaoTransicao('correcao', 'fase_1', 'em_andamento')).toEqual({ etapa: 'fase_1', status: 'em_correcao' })
-    expect(aplicarIntencaoTransicao('avancar_etapa', 'fase_1', 'em_andamento')).toEqual({ etapa: 'fase_2', status: 'em_andamento' })
+    expect(aplicarIntencaoTransicao('avancar_etapa', 'elaboracao', 'em_andamento')).toEqual({ etapa: 'analise_tecnica', status: 'em_andamento' })
   })
 
   it('aceita status personalizado na etapa operacional', () => {
@@ -70,5 +80,17 @@ describe('gestaoTransicoes', () => {
     const opcoes = listarSituacoesAlcancaveis('fase_1', 'em_andamento', 'fase_1', '', [], personalizados)
     const custom = opcoes.find((item) => item.situacao === 'custom_em_vistoria')
     expect(custom?.disponivel).toBe(true)
+  })
+
+  it('permite correção de histórico sem aresta do grafo', () => {
+    expect(
+      validarTransicao('fase_2', 'em_andamento', 'fase_1', 'em_analise', '', [], [], { corrigindoHistorico: true }),
+    ).toBeNull()
+  })
+
+  it('permite corrigir movimentação antiga que estava concluída', () => {
+    expect(
+      validarTransicao('concluido', 'concluido', 'fase_2', 'em_andamento', '', [], [], { corrigindoHistorico: true }),
+    ).toBeNull()
   })
 })

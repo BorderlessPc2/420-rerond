@@ -18,7 +18,7 @@ import {
   rotuloLegendaMapaDashboard,
   rotuloStatusDashboard,
 } from '../../services/gestaoDashboardConfig'
-import { ETAPAS_ORDEM } from '../../services/gestaoTransicoes'
+import { ETAPAS_TODAS } from '../../services/gestaoFluxoGrafo'
 import { LEGENDA_MAPA_GESTAO } from './mapaUtils'
 
 type Props = {
@@ -255,7 +255,7 @@ export default function GestaoDashboardPersonalizarModal({
           <h3>Nomes das etapas</h3>
           <p>Renomeie as fases do fluxo (stepper, filtros e movimentações). Deixe em branco para o padrão do sistema.</p>
           <ul className="gestao-dash-pref-list">
-            {ETAPAS_ORDEM.map((etapa) => (
+            {ETAPAS_TODAS.map((etapa) => (
               <li key={etapa} className="gestao-dash-pref-split-row">
                 <span className="gestao-dash-pref-etapa-default">{rotuloEtapaDashboard(etapa, null)}</span>
                 <input

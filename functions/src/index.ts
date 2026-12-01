@@ -51,6 +51,7 @@ import {
   enqueueOrStartAnalise,
   removeFromQueue,
   reorderQueue,
+  ensureQueueProgress,
 } from "./services/analiseQueueService";
 import { JOB_LIMITS, canContinueJob, isJobStale, classifyAnalysisError, resolveContinuationHalt } from "./services/analysisPolicy";
 import { verificarEvidencias } from "./services/pipeline/evidenceVerifier";
@@ -423,18 +424,25 @@ export const analisarSolicitacao = onCall(
 
     const titulo = typeof data.titulo === "string" ? data.titulo : "";
 
-    const outcome = await enqueueOrStartAnalise({
-      db,
-      collection: COLLECTION,
-      solicitacaoId,
-      userId: request.auth!.uid,
-      titulo,
-      promptCustomizado,
-      tiposProjetoPraComparar,
-      escopoAnalise,
-      solicitacaoHasActiveJob: false,
-      activeJobId: null,
-    });
+    let outcome;
+    try {
+      outcome = await enqueueOrStartAnalise({
+        db,
+        collection: COLLECTION,
+        solicitacaoId,
+        userId: request.auth!.uid,
+        titulo,
+        promptCustomizado,
+        tiposProjetoPraComparar,
+        escopoAnalise,
+        solicitacaoHasActiveJob: false,
+        activeJobId: null,
+      });
+    } catch (error) {
+      console.error("enqueueOrStartAnalise failed", { solicitacaoId, error });
+      const message = error instanceof Error ? error.message : "Falha ao enfileirar ou iniciar a análise.";
+      throw new HttpsError("internal", message);
+    }
 
     if (outcome.kind === "queued") {
       return {
@@ -487,7 +495,13 @@ export const gerenciarFilaAnalise = onCall(
       return { ok: true };
     }
 
-    throw new HttpsError("invalid-argument", "action inválida. Use remove ou reorder.");
+    if (action === "repair") {
+      const collection = COLLECTION;
+      await ensureQueueProgress({ db, collection, userId });
+      return { ok: true };
+    }
+
+    throw new HttpsError("invalid-argument", "action inválida. Use remove, reorder ou repair.");
   },
 );
 

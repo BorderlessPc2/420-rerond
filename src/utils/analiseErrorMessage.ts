@@ -7,6 +7,10 @@ export function humanizeAnaliseErrorMessage(raw: string | null | undefined): str
     return 'A análise falhou. Edite a solicitação se precisar ajustar arquivos e tente novamente na mesma ficha.'
   }
 
+  if (lower === 'internal' || lower === 'functions/internal') {
+    return 'Falha temporária no servidor ao enfileirar ou iniciar a análise. Aguarde alguns segundos e tente novamente.'
+  }
+
   if (
     lower.includes('429') ||
     lower.includes('rate limit') ||

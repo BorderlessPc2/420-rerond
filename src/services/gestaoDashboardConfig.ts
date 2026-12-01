@@ -1,5 +1,5 @@
 import type { Ponto, Protocolo } from './gestaoContratos'
-import { ETAPAS_ORDEM } from './gestaoTransicoes'
+import { ETAPAS_TODAS } from './gestaoFluxoGrafo'
 import { nomeGestao } from '../views/gestaoUi'
 import { LEGENDA_MAPA_GESTAO } from '../components/gestao/mapaLegendaCatalog'
 import type { Situacao } from './gestaoContratos'
@@ -146,7 +146,7 @@ export const sanitizarDashboardConfig = (
     if (texto && permitidos.has(status)) rotulos[status] = texto.slice(0, 80)
   })
   const rotulosEtapa: Record<string, string> = {}
-  const etapasPermitidas = new Set<string>(ETAPAS_ORDEM)
+  const etapasPermitidas = new Set<string>(ETAPAS_TODAS)
   Object.entries(input.rotulosEtapa ?? {}).forEach(([etapa, label]) => {
     const texto = label.trim()
     if (texto && etapasPermitidas.has(etapa)) rotulosEtapa[etapa] = texto.slice(0, 80)

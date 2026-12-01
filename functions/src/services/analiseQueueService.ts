@@ -72,6 +72,62 @@ async function isRunningJobHealthy(
   return true;
 }
 
+function defaultEscopoFromQueue(raw: unknown): EscopoAnalisePrompt {
+  const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  return {
+    incluirDadosFormulario: row.incluirDadosFormulario !== false,
+    incluirDocumentosProjeto: row.incluirDocumentosProjeto !== false,
+    gerarChecklistConformidade: row.gerarChecklistConformidade !== false,
+    gerarParecerTecnico: row.gerarParecerTecnico !== false,
+  };
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isRetryableTransactionError(error: unknown): boolean {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? Number((error as { code?: number }).code)
+      : NaN;
+  const message = error instanceof Error ? error.message.toLowerCase() : "";
+  return code === 10 || code === 14 || code === 4 || message.includes("transaction") || message.includes("aborted");
+}
+
+/** Avança a fila quando não há job saudável em `running` mas existem itens aguardando. */
+export async function ensureQueueProgress(params: {
+  db: Firestore;
+  collection: string;
+  userId: string;
+  /** Não propaga erro (ex.: durante novo pedido de análise). */
+  silent?: boolean;
+}): Promise<boolean> {
+  try {
+    const ref = filaRef(params.db, params.userId);
+    const snap = await ref.get();
+    if (!snap.exists) return false;
+    const data = snap.data() as AnaliseFilaDoc;
+    const items = data.items ?? [];
+    if (items.length === 0) return false;
+
+    const runningHealthy = await isRunningJobHealthy(params.db, params.collection, data.running);
+    if (runningHealthy) return false;
+
+    if (data.running) {
+      await ref.set(
+        { running: null, updatedAt: FieldValue.serverTimestamp() },
+        { merge: true },
+      );
+    }
+
+    await promoteNextInQueue(params);
+    return true;
+  } catch (error) {
+    console.error("ensureQueueProgress failed", { userId: params.userId, error });
+    if (params.silent) return false;
+    throw error;
+  }
+}
+
 export function createJobInTransaction(
   transaction: Transaction,
   params: {
@@ -154,11 +210,8 @@ export async function enqueueOrStartAnalise(params: {
   escopoAnalise: EscopoAnalisePrompt;
   solicitacaoHasActiveJob: boolean;
   activeJobId: string | null;
+  __enqueueRetry?: number;
 }): Promise<CreateAnaliseJobResult> {
-  const filaSnap = await filaRef(params.db, params.userId).get();
-  const filaData = filaSnap.exists ? (filaSnap.data() as AnaliseFilaDoc) : null;
-  const items = [...(filaData?.items ?? [])];
-
   if (params.solicitacaoHasActiveJob && params.activeJobId) {
     return {
       kind: "started",
@@ -168,14 +221,21 @@ export async function enqueueOrStartAnalise(params: {
     };
   }
 
-  const runningHealthy = await isRunningJobHealthy(params.db, params.collection, filaData?.running);
+  await ensureQueueProgress({
+    db: params.db,
+    collection: params.collection,
+    userId: params.userId,
+    silent: true,
+  });
 
-  if (!runningHealthy && filaData?.running) {
-    await filaRef(params.db, params.userId).set(
-      { running: null, updatedAt: FieldValue.serverTimestamp() },
-      { merge: true },
-    );
-  }
+  const filaSnap = await filaRef(params.db, params.userId).get();
+  const filaData = filaSnap.exists ? (filaSnap.data() as AnaliseFilaDoc) : null;
+  const items = [...(filaData?.items ?? [])];
+  const runningHealthy = await isRunningJobHealthy(
+    params.db,
+    params.collection,
+    filaData?.running,
+  );
 
   const userBusy = runningHealthy;
 
@@ -241,7 +301,16 @@ export async function enqueueOrStartAnalise(params: {
     });
 
     if (!created) {
-      return enqueueOrStartAnalise({ ...params, solicitacaoHasActiveJob: false, activeJobId: null });
+      const retryCount = params.__enqueueRetry ?? 0;
+      if (retryCount >= 3) {
+        throw new Error("Não foi possível iniciar a análise agora. Tente novamente em instantes.");
+      }
+      return enqueueOrStartAnalise({
+        ...params,
+        solicitacaoHasActiveJob: false,
+        activeJobId: null,
+        __enqueueRetry: retryCount + 1,
+      });
     }
 
     return { kind: "started", jobId, solicitacaoId: params.solicitacaoId };
@@ -297,58 +366,96 @@ export async function enqueueOrStartAnalise(params: {
   };
 }
 
-export async function promoteNextInQueue(params: {
-  db: Firestore;
-  collection: string;
-  userId: string;
-}): Promise<void> {
+export async function promoteNextInQueue(
+  params: {
+    db: Firestore;
+    collection: string;
+    userId: string;
+  },
+  attempt = 0,
+): Promise<void> {
   const ref = filaRef(params.db, params.userId);
+  const maxAttempts = 6;
 
-  await params.db.runTransaction(async (transaction) => {
-    const filaSnap = await transaction.get(ref);
-    if (!filaSnap.exists) return;
-    const data = filaSnap.data() as AnaliseFilaDoc;
-    const items = [...(data.items ?? [])];
-    const next = items.shift();
-    if (!next) {
+  try {
+    let skippedInvalid = false;
+
+    await params.db.runTransaction(async (transaction) => {
+      const filaSnap = await transaction.get(ref);
+      if (!filaSnap.exists) return;
+      const data = filaSnap.data() as AnaliseFilaDoc;
+      const items = [...(data.items ?? [])];
+      const next = items.shift();
+      if (!next) {
+        transaction.set(
+          ref,
+          sanitizeForFirestore({
+            running: null,
+            items,
+            updatedAt: FieldValue.serverTimestamp(),
+          }),
+          { merge: true },
+        );
+        return;
+      }
+
+      const solicitacaoRef = params.db.collection(params.collection).doc(next.solicitacaoId);
+      const solicitacaoSnap = await transaction.get(solicitacaoRef);
+      if (!solicitacaoSnap.exists) {
+        skippedInvalid = true;
+        transaction.set(
+          ref,
+          sanitizeForFirestore({
+            items,
+            updatedAt: FieldValue.serverTimestamp(),
+          }),
+          { merge: true },
+        );
+        return;
+      }
+
+      const jobRef = solicitacaoRef.collection("analiseJobs").doc();
+      const tipos = Array.isArray(next.tiposProjetoPraComparar)
+        ? next.tiposProjetoPraComparar.filter((t): t is TipoRelatorio => typeof t === "string")
+        : [];
+
+      createJobInTransaction(transaction, {
+        db: params.db,
+        collection: params.collection,
+        solicitacaoId: next.solicitacaoId,
+        jobId: jobRef.id,
+        userId: params.userId,
+        promptCustomizado: next.promptCustomizado ?? undefined,
+        tiposProjetoPraComparar: tipos,
+        escopoAnalise: defaultEscopoFromQueue(next.escopoAnalise),
+        titulo: next.titulo,
+      });
       transaction.set(
         ref,
         sanitizeForFirestore({
-          running: null,
           items,
           updatedAt: FieldValue.serverTimestamp(),
         }),
         { merge: true },
       );
+    });
+
+    if (skippedInvalid) {
+      const after = await ref.get();
+      const remaining = (after.data() as AnaliseFilaDoc | undefined)?.items ?? [];
+      if (remaining.length > 0) {
+        await promoteNextInQueue(params, attempt);
+      }
       return;
     }
-
-    const jobRef = params.db.collection(params.collection).doc(next.solicitacaoId).collection("analiseJobs").doc();
-    createJobInTransaction(transaction, {
-      db: params.db,
-      collection: params.collection,
-      solicitacaoId: next.solicitacaoId,
-      jobId: jobRef.id,
-      userId: params.userId,
-      promptCustomizado: next.promptCustomizado ?? undefined,
-      tiposProjetoPraComparar: (next.tiposProjetoPraComparar ?? []) as TipoRelatorio[],
-      escopoAnalise: next.escopoAnalise ?? {
-        incluirDadosFormulario: true,
-        incluirDocumentosProjeto: true,
-        gerarChecklistConformidade: true,
-        gerarParecerTecnico: true,
-      },
-      titulo: next.titulo,
-    });
-    transaction.set(
-      ref,
-      sanitizeForFirestore({
-        items,
-        updatedAt: FieldValue.serverTimestamp(),
-      }),
-      { merge: true },
-    );
-  });
+  } catch (error) {
+    if (isRetryableTransactionError(error) && attempt < maxAttempts) {
+      await sleep(80 + attempt * 120);
+      await promoteNextInQueue(params, attempt + 1);
+      return;
+    }
+    throw error;
+  }
 }
 
 export async function clearRunningAndPromote(params: {
@@ -363,11 +470,33 @@ export async function clearRunningAndPromote(params: {
   const filaSnap = await ref.get();
   if (!filaSnap.exists) return;
   const data = filaSnap.data() as AnaliseFilaDoc;
-  if (data.running?.jobId !== params.jobId || data.running?.solicitacaoId !== params.solicitacaoId) {
+  const matches =
+    data.running?.jobId === params.jobId &&
+    data.running?.solicitacaoId === params.solicitacaoId;
+
+  if (matches) {
+    await ref.set({ running: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    await promoteNextInQueue({ db: params.db, collection: params.collection, userId: params.userId });
     return;
   }
-  await ref.set({ running: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  await promoteNextInQueue({ db: params.db, collection: params.collection, userId: params.userId });
+
+  const runningHealthy = await isRunningJobHealthy(
+    params.db,
+    params.collection,
+    data.running,
+  );
+  if (!runningHealthy) {
+    await ensureQueueProgress({
+      db: params.db,
+      collection: params.collection,
+      userId: params.userId,
+    });
+    return;
+  }
+
+  if (!data.running && (data.items?.length ?? 0) > 0) {
+    await promoteNextInQueue({ db: params.db, collection: params.collection, userId: params.userId });
+  }
 }
 
 export async function removeFromQueue(userId: string, queueItemId: string): Promise<void> {

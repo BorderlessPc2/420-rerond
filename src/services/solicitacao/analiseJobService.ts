@@ -12,6 +12,7 @@ import {
   type AnaliseJobState,
   TERMINAL_JOB_STATES,
 } from '../../models/AnaliseJob'
+import { extractCallableErrorMessage } from '../../utils/callableErrorMessage'
 
 const toDate = (value: unknown): Date | undefined => {
   if (!value) return undefined
@@ -75,12 +76,17 @@ export async function enqueueAnaliseJob(params: {
     timeout: 60000,
   })
 
-  const response = await callable({
-    solicitacaoId: params.solicitacaoId,
-    promptCustomizado: params.promptCustomizado,
-    tiposProjetoPraComparar: params.tiposProjetoPraComparar,
-    escopoAnalise: params.escopoAnalise,
-  })
+  let response
+  try {
+    response = await callable({
+      solicitacaoId: params.solicitacaoId,
+      promptCustomizado: params.promptCustomizado,
+      tiposProjetoPraComparar: params.tiposProjetoPraComparar,
+      escopoAnalise: params.escopoAnalise,
+    })
+  } catch (error) {
+    throw new Error(extractCallableErrorMessage(error, 'Erro ao iniciar ou enfileirar a análise.'))
+  }
 
   const data = response.data as {
     jobId?: string

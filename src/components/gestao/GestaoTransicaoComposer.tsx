@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react'
+import { ETAPAS_TODAS } from '../../services/gestaoFluxoGrafo'
 import {
   aplicarIntencaoTransicao,
   descreverTransicao,
@@ -10,8 +11,6 @@ import type { Etapa, Ponto, Situacao } from '../../services/gestaoContratos'
 import type { StatusPersonalizado } from '../../services/gestaoStatusCatalogo'
 import { isFormatoStatusCustom, rotuloStatusProtocolo } from '../../services/gestaoStatusCatalogo'
 import { rotuloEtapaDashboard, type GestaoDashboardConfig } from '../../services/gestaoDashboardConfig'
-
-const etapasLabels: Etapa[] = ['planejamento', 'elaboracao', 'fase_1', 'fase_2', 'homologacao', 'concluido']
 
 type GestaoTransicaoComposerProps = {
   etapaAtual: Etapa
@@ -27,6 +26,8 @@ type GestaoTransicaoComposerProps = {
   onIntencao?: (intencao: IntencaoTransicao) => void
   pontosPendentesHref?: string
   observacaoInputId?: string
+  /** Edição de histórico: permite qualquer etapa válida sem aresta do grafo. */
+  corrigindoHistorico?: boolean
 }
 
 const intencoes: { id: IntencaoTransicao; label: string; hidden?: (etapa: Etapa, status: Situacao | string) => boolean }[] = [
@@ -51,30 +52,38 @@ export default function GestaoTransicaoComposer({
   onIntencao,
   pontosPendentesHref,
   observacaoInputId = 'gestao-movimentacao-observacao',
+  corrigindoHistorico = false,
 }: GestaoTransicaoComposerProps) {
+  const opcoesTransicao = corrigindoHistorico ? { corrigindoHistorico: true as const } : {}
   const rotulo = (valor: string) => rotuloStatusProtocolo(valor, statusPersonalizados)
   const rotuloEtapa = (valor: Etapa) => rotuloEtapaDashboard(valor, dashboardConfig)
   const classeStatus = (valor: string) =>
     isFormatoStatusCustom(valor) ? 'gestao-status gestao-status-custom' : `gestao-status gestao-status-${valor}`
 
   const descricao = useMemo(
-    () => descreverTransicao(etapaAtual, statusAtual, etapa, status, observacao, pontosVinculados, statusPersonalizados ?? []),
-    [etapa, etapaAtual, observacao, pontosVinculados, status, statusAtual, statusPersonalizados],
+    () => descreverTransicao(etapaAtual, statusAtual, etapa, status, observacao, pontosVinculados, statusPersonalizados ?? [], opcoesTransicao),
+    [etapa, etapaAtual, observacao, opcoesTransicao, pontosVinculados, status, statusAtual, statusPersonalizados],
   )
-  const etapasPermitidas = useMemo(() => listarEtapasPermitidas(etapaAtual), [etapaAtual])
+  const etapasPermitidas = useMemo(
+    () => (corrigindoHistorico ? [...ETAPAS_TODAS] : listarEtapasPermitidas(etapaAtual)),
+    [corrigindoHistorico, etapaAtual],
+  )
   const situacoesAlcancaveis = useMemo(
-    () => listarSituacoesAlcancaveis(etapaAtual, statusAtual, etapa, observacao, pontosVinculados, statusPersonalizados ?? []),
-    [etapa, etapaAtual, observacao, pontosVinculados, statusAtual, statusPersonalizados],
+    () => listarSituacoesAlcancaveis(etapaAtual, statusAtual, etapa, observacao, pontosVinculados, statusPersonalizados ?? [], opcoesTransicao),
+    [etapa, etapaAtual, observacao, opcoesTransicao, pontosVinculados, statusAtual, statusPersonalizados],
   )
 
   useEffect(() => {
     const presente = situacoesAlcancaveis.some((item) => item.situacao === status)
-    if (status === statusAtual && presente) return
+    if (corrigindoHistorico) {
+      const permitido = situacoesAlcancaveis.find((item) => item.situacao === status && item.disponivel)
+      if (permitido) return
+    } else if (status === statusAtual && presente) return
     const atual = situacoesAlcancaveis.find((item) => item.situacao === status && item.disponivel)
     if (atual) return
     const fallback = situacoesAlcancaveis.find((item) => item.disponivel) ?? situacoesAlcancaveis[0]
     if (fallback && fallback.situacao !== status) onStatusChange(fallback.situacao)
-  }, [etapa, onStatusChange, situacoesAlcancaveis, status, statusAtual])
+  }, [corrigindoHistorico, etapa, onStatusChange, situacoesAlcancaveis, status, statusAtual])
 
   useEffect(() => {
     if (descricao.requerObservacao && !observacao.trim()) {
@@ -95,7 +104,8 @@ export default function GestaoTransicaoComposer({
   return (
     <div className={`gestao-transicao-composer ${descricao.valido ? 'is-valid' : 'is-invalid'}`}>
       <div className="gestao-transicao-intencoes" role="group" aria-label="Intenção da movimentação">
-        {intencoes
+        {!corrigindoHistorico &&
+          intencoes
           .filter((item) => !item.hidden?.(etapaAtual, statusAtual))
           .map((item) => (
             <button key={item.id} type="button" className="gestao-chip-intencao" onClick={() => aplicarIntencao(item.id)}>
@@ -122,13 +132,11 @@ export default function GestaoTransicaoComposer({
         <label>
           Etapa
           <select name="etapa" value={etapa} onChange={(event) => onEtapaChange(event.target.value as Etapa)}>
-            {etapasLabels
-              .filter((item) => etapasPermitidas.includes(item))
-              .map((item) => (
-                <option value={item} key={item}>
-                  {rotuloEtapa(item)}
-                </option>
-              ))}
+            {etapasPermitidas.map((item) => (
+              <option value={item} key={item}>
+                {rotuloEtapa(item)}
+              </option>
+            ))}
           </select>
         </label>
         <label>

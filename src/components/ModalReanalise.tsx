@@ -3,6 +3,8 @@ import { X, Sparkles, Upload, FileText } from 'lucide-react'
 import type { EscopoAnalise } from '../models/Solicitacao'
 import { useOverlayDismiss } from '../hooks/useOverlayDismiss'
 import SolicitacaoLoadingSkeleton from './solicitacao/SolicitacaoLoadingSkeleton'
+import { humanizeAnaliseErrorMessage } from '../utils/analiseErrorMessage'
+import { extractCallableErrorMessage } from '../utils/callableErrorMessage'
 import './ModalReanalise.css'
 
 const TIPOS_PROJETO_OPTIONS = [
@@ -130,8 +132,9 @@ export default function ModalReanalise({
         escopoAnalise
       )
       onClose()
-    } catch (error: any) {
-      setErro(error.message || 'Erro ao analisar solicitação')
+    } catch (error: unknown) {
+      const raw = extractCallableErrorMessage(error, 'Erro ao analisar solicitação.')
+      setErro(humanizeAnaliseErrorMessage(raw))
     } finally {
       setLoading(false)
     }

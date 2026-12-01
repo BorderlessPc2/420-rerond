@@ -17,7 +17,9 @@ import { nomeGestao } from './gestaoUi'
 import { resumoContratoGestao, tituloContratoGestao } from './gestaoContratoHelpers'
 import './GestaoContratos.css'
 
-const etapasFiltro: Etapa[] = ['planejamento', 'elaboracao', 'fase_1', 'fase_2', 'homologacao', 'concluido']
+import { ETAPAS_TODAS } from '../services/gestaoFluxoGrafo'
+
+const etapasFiltro: Etapa[] = [...ETAPAS_TODAS]
 type DashboardQueryKey = 'estado' | 'concessionaria' | 'rodovia' | 'status' | 'tipo' | 'etapa' | 'inicio' | 'fim' | 'q'
 
 export type GestaoContext = { contrato: Contrato; protocolos: Protocolo[]; pontos: Ponto[]; loading: boolean; refresh: () => Promise<void> }

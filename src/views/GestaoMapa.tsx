@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useOutletContext, useParams, useSearchParams } from 'react-router-dom'
-import { pontoStatus, type Ponto, type Protocolo } from '../services/gestaoContratos'
+import type { Ponto } from '../services/gestaoContratos'
 import MapaLeaflet from '../components/gestao/MapaLeaflet'
-import PontoIconBar from '../components/gestao/PontoIconBar'
+import MapaPontoFicha from '../components/gestao/MapaPontoFicha'
 import GestaoLoadingSkeleton from '../components/gestao/GestaoLoadingSkeleton'
 import PontoPainelModal from '../components/gestao/PontoPainelModal'
 import type { PontoPainelTab } from '../components/gestao/pontoPainelTypes'
@@ -10,7 +10,7 @@ import GestaoMapLegenda from '../components/gestao/GestaoMapLegenda'
 import { filtrarPontosMapa, getPontoColor, getSelectedPointId } from '../components/gestao/mapaUtils'
 import { nomeGestao } from './gestaoUi'
 import { mesclarDashboardConfig } from '../services/gestaoDashboardConfig'
-import { getPontoDetailSummary, removerPontoSelecionado } from './gestaoMapaHelpers'
+import { removerPontoSelecionado } from './gestaoMapaHelpers'
 import type { GestaoContext } from './GestaoContratoDetalhe'
 import SelectDropdown from '../components/ui/selectDropdown'
 
@@ -131,51 +131,4 @@ export default function GestaoMapa() {
     <GestaoMapLegenda config={dashboardConfig} />
     <h3>Coordenadas pendentes <span className="gestao-count">{pending.length}</span></h3>{pending.length ? <ul className="gestao-simple-list">{pending.map((ponto) => <li key={ponto.id}><button type="button" className="gestao-button-link" onClick={() => selectPoint(ponto)}>{ponto.codigo} · {ponto.rodovia} km {ponto.km} — registrar coordenadas</button></li>)}</ul> : <p className="gestao-empty">Nenhum ponto sem coordenadas neste recorte.</p>}
   </section>
-}
-
-function MapaPontoFicha({ contratoId, ponto, protocolo, onOpenPainel, onClose }: {
-  contratoId: string
-  ponto: Ponto
-  protocolo?: Protocolo
-  onOpenPainel: (tab: PontoPainelTab) => void
-  onClose: () => void
-}) {
-  const resumo = getPontoDetailSummary(ponto, protocolo)
-  const situacao = pontoStatus(ponto, protocolo)
-  return (
-    <div className="gestao-map-modal">
-      <div className="gestao-map-modal-head">
-        <div>
-          <span className="gestao-eyebrow">Ponto selecionado</span>
-          <h3>{ponto.codigo}</h3>
-          <p>{resumo.local}</p>
-        </div>
-        <button type="button" className="gestao-map-inspector-close" onClick={onClose} aria-label="Fechar ficha do ponto">Fechar</button>
-      </div>
-      <div className="gestao-point-detail-grid">
-        <div>
-          <span>Classificação</span>
-          <strong>{resumo.classificacao}</strong>
-        </div>
-        <div>
-          <span>Protocolo</span>
-          <strong>{resumo.protocolo}</strong>
-        </div>
-      </div>
-      <div className="gestao-map-modal-status">
-        <span className="gestao-status">{nomeGestao(situacao.valor)}</span>
-        {situacao.herdado && ponto.protocoloId ? <small> · protocolo</small> : null}
-      </div>
-      <PontoIconBar
-        contratoId={contratoId}
-        ponto={ponto}
-        protocolo={protocolo}
-        mapaAtual
-        onOpenPainel={onOpenPainel}
-      />
-      <p className="gestao-ponto-painel-hint">
-        <small>Use os ícones para editar dados, situação, prazos ou vínculo no mesmo painel da aba Pontos.</small>
-      </p>
-    </div>
-  )
 }

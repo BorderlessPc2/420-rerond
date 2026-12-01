@@ -67,11 +67,15 @@ export async function finalizeAnalysisJob(params: {
     }));
   });
 
-  if (createdBy) {
+  const queueUserId =
+    createdBy
+    ?? (typeof jobPreview.data()?.createdBy === "string" ? jobPreview.data()!.createdBy : null);
+
+  if (queueUserId) {
     await clearRunningAndPromote({
       db,
       collection,
-      userId: createdBy,
+      userId: queueUserId,
       solicitacaoId: params.solicitacaoRef.id,
       jobId: params.jobId,
     });

@@ -55,11 +55,13 @@ async function finalizeAnalysisJob(params) {
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         }));
     });
-    if (createdBy) {
+    const queueUserId = createdBy
+        ?? (typeof jobPreview.data()?.createdBy === "string" ? jobPreview.data().createdBy : null);
+    if (queueUserId) {
         await (0, analiseQueueService_1.clearRunningAndPromote)({
             db,
             collection,
-            userId: createdBy,
+            userId: queueUserId,
             solicitacaoId: params.solicitacaoRef.id,
             jobId: params.jobId,
         });

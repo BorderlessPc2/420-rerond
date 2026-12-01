@@ -64,3 +64,9 @@ export async function reordenarFilaAnalise(queueItemIds: string[]): Promise<void
   const callable = httpsCallable(functions, 'gerenciarFilaAnalise', { timeout: 30000 })
   await callable({ action: 'reorder', queueItemIds })
 }
+
+/** Tenta destravar a fila quando há itens aguardando sem job saudável em execução. */
+export async function repararFilaAnalise(): Promise<void> {
+  const callable = httpsCallable(functions, 'gerenciarFilaAnalise', { timeout: 30000 })
+  await callable({ action: 'repair' })
+}

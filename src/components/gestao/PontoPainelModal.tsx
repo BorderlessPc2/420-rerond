@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import {
   atualizarPonto,
   atualizarPontoCompleto,
@@ -14,6 +14,7 @@ import { getPontoDetailSummary, getPontoStatusOptions } from '../../views/gestao
 import { nomeGestao } from '../../views/gestaoUi'
 import GestaoEtapaStepper from './GestaoEtapaStepper'
 import type { PontoPainelTab } from './pontoPainelTypes'
+import { resumoCoordenadasPonto } from '../../utils/gestaoCoordenadas'
 
 function SaveButton({ saving, state, label, disabled = false }: { saving: boolean; state?: 'success' | 'error'; label: string; disabled?: boolean }) {
   return <button type="submit" className={`gestao-save-button${state ? ` gestao-save-button-${state}` : ''}`} disabled={disabled || saving}>{saving ? 'Salvando…' : state === 'success' ? '✓ Salvo' : state === 'error' ? '× Não salvou' : label}</button>
@@ -90,6 +91,12 @@ export default function PontoPainelModal({
     setRealizadoEm(ponto.realizadoEm ?? '')
     setVinculoId(ponto.protocoloId ?? '')
   }, [open, ponto, initialTab])
+
+  const previewCoordenadas = useMemo(() => {
+    const lat = editLatitude.trim() ? Number(editLatitude) : Number.NaN
+    const lon = editLongitude.trim() ? Number(editLongitude) : Number.NaN
+    return resumoCoordenadasPonto(lat, lon, editPrecisao)
+  }, [editLatitude, editLongitude, editPrecisao])
 
   if (!ponto) return null
 
@@ -257,13 +264,22 @@ export default function PontoPainelModal({
               </select>
             </label>
             <label>
-              Latitude
+              Latitude (° decimal)
               <input name="latitude" type="number" step="any" value={editLatitude} onChange={(e) => setEditLatitude(e.target.value)} />
             </label>
             <label>
-              Longitude
+              Longitude (° decimal)
               <input name="longitude" type="number" step="any" value={editLongitude} onChange={(e) => setEditLongitude(e.target.value)} />
             </label>
+            {!previewCoordenadas.pendente ? (
+              <p className="gestao-coordenadas-preview gestao-ponto-painel-hint">
+                <small>
+                  <strong>Decimal:</strong> {previewCoordenadas.decimal}
+                  <br />
+                  <strong>Graus (GMS):</strong> {previewCoordenadas.graus}
+                </small>
+              </p>
+            ) : null}
             <label>
               Precisão
               <select name="precisao" value={editPrecisao} onChange={(e) => setEditPrecisao(e.target.value as Ponto['precisao'])}>

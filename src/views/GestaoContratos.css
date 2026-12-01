@@ -305,8 +305,26 @@
 .gestao-summary strong { font-variant-numeric: tabular-nums; }
 .gestao-simple-list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--color-border); }
 .gestao-simple-list li span { color: var(--color-text-soft); }
-.gestao-point-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 14px 20px; min-inline-size: 0; padding: 18px 20px; }
+.gestao-point-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px 20px; min-inline-size: 0; padding: 18px 20px; }
 .gestao-point-row.is-selected { background: color-mix(in srgb, var(--color-primary-50) 80%, white); }
+.gestao-point-row > .gestao-point-check {
+  flex: 0 0 auto;
+  align-self: center;
+  justify-content: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 11px;
+  margin-inline: -4px;
+  box-sizing: border-box;
+}
+.gestao-point-row > .gestao-point-check input {
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  margin: 0;
+  cursor: pointer;
+}
 .gestao-point-check:not(:has(.gestao-checkbox-icon)) { display: flex; align-items: center; gap: 8px; font-size: .86rem; }
 .gestao-point-check:not(:has(.gestao-checkbox-icon)) input { inline-size: 18px; block-size: 18px; }
 .gestao-dash-pref-check.gestao-point-check input { position: absolute !important; inline-size: 1px !important; block-size: 1px !important; opacity: 0; margin: 0; padding: 0; border: 0; min-block-size: 0 !important; }

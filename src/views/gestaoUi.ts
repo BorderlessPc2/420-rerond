@@ -1,10 +1,29 @@
+import { ETAPAS_TODAS } from '../services/gestaoFluxoGrafo'
+
 const ROTULOS_GESTAO: Record<string, string> = {
   planejamento: 'Planejamento',
-  elaboracao: 'Elaboração',
-  fase_1: 'Fase 1',
-  fase_2: 'Fase 2',
-  homologacao: 'Homologação',
-  concluido: 'Concluído',
+  elaboracao: 'Elaboração dos projetos',
+  analise_tecnica: 'Análise técnica',
+  correcao_interna: 'Correção interna',
+  protocolo_concessionaria: 'Protocolo na concessionária',
+  aguardando_concessionaria: 'Aguardando análise da concessionária',
+  analise_devolutiva: 'Análise da devolutiva',
+  fase_1_correcao: 'Correções da Fase I',
+  fase_1: 'Análise da Fase I',
+  aprovacao_fase_1: 'Aprovação da Fase I',
+  ordem_prioridade: 'Ordem de prioridade',
+  reorganizacao_cronograma: 'Reorganização do cronograma',
+  fase_2_envio: 'Envio da Fase II',
+  fase_2: 'Análise da Fase II',
+  fase_2_correcao: 'Correções da Fase II',
+  fase_2_aprovada: 'Aprovação final da concessionária',
+  antt_encaminhamento: 'Encaminhamento à ANTT',
+  homologacao: 'Homologação e publicação',
+  cpeu: 'Elaboração do CPEU',
+  execucao: 'Execução da obra',
+  fiscalizacao: 'Fiscalização da concessionária',
+  as_built: 'Projeto As Built',
+  concluido: 'Encerrado',
   nao_iniciado: 'Não iniciado',
   em_andamento: 'Em andamento',
   em_analise: 'Em análise',
@@ -33,7 +52,7 @@ export const formatarDataGestao = (valor?: string) => {
   return Number.isNaN(data.getTime()) ? valor : new Intl.DateTimeFormat('pt-BR').format(data)
 }
 
-const ETAPAS_PLANEJAMENTO = ['planejamento', 'elaboracao', 'fase_1', 'fase_2', 'homologacao', 'concluido'] as const
+const ETAPAS_PLANEJAMENTO = [...ETAPAS_TODAS]
 
 export const resumoEtapaPlanejamento = (etapa: string) => ({
   etapas: ETAPAS_PLANEJAMENTO.map(nomeGestao),

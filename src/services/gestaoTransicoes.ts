@@ -1,19 +1,33 @@
-import type { Etapa, Ponto, Situacao } from './gestaoContratos'
+import type { Ponto, Situacao } from './gestaoContratos'
+import {
+  ETAPAS_TODAS,
+  ehReinicio,
+  listarDestinosEtapa,
+  proximoAvancoPreferido,
+  transicaoPermitida,
+  type Etapa,
+} from './gestaoFluxoGrafo'
 import { isFormatoStatusCustom, isStatusPadrao } from './gestaoStatusCatalogo'
 import type { StatusPersonalizado } from './gestaoStatusCatalogo'
 
-/** Ordem operacional das etapas — avanço permitido; retrocesso bloqueado em `validarTransicao`. */
-export const ETAPAS_ORDEM: Etapa[] = ['planejamento', 'elaboracao', 'fase_1', 'fase_2', 'homologacao', 'concluido']
+export { ETAPAS_ORDEM, ETAPAS_TODAS, type Etapa } from './gestaoFluxoGrafo'
+
+const OPERACIONAL: readonly Situacao[] = ['em_andamento', 'em_analise', 'em_correcao', 'aguardando_terceiros', 'paralisado']
+const OPERACIONAL_APROVACAO: readonly Situacao[] = [...OPERACIONAL, 'aprovado_concessionaria']
+
+function montarCombinacoes(): Record<Etapa, readonly Situacao[]> {
+  const map = {} as Record<Etapa, readonly Situacao[]>
+  for (const etapa of ETAPAS_TODAS) {
+    if (etapa === 'planejamento') map[etapa] = ['nao_iniciado', 'em_andamento', 'paralisado']
+    else if (etapa === 'concluido') map[etapa] = ['concluido']
+    else if (etapa === 'aprovacao_fase_1' || etapa === 'fase_2_aprovada') map[etapa] = OPERACIONAL_APROVACAO
+    else map[etapa] = OPERACIONAL
+  }
+  return map
+}
 
 /** Combinações etapa × situação permitidas ao registrar movimentação. */
-export const COMBINACOES_ETAPA_STATUS: Readonly<Record<Etapa, readonly Situacao[]>> = {
-  planejamento: ['nao_iniciado', 'em_andamento', 'paralisado'],
-  elaboracao: ['em_andamento', 'em_analise', 'em_correcao', 'aguardando_terceiros', 'paralisado'],
-  fase_1: ['em_andamento', 'em_analise', 'em_correcao', 'aguardando_terceiros', 'paralisado', 'aprovado_concessionaria'],
-  fase_2: ['em_andamento', 'em_analise', 'em_correcao', 'aguardando_terceiros', 'paralisado', 'aprovado_concessionaria'],
-  homologacao: ['em_andamento', 'em_analise', 'em_correcao', 'aguardando_terceiros', 'paralisado', 'aprovado_concessionaria'],
-  concluido: ['concluido'],
-}
+export const COMBINACOES_ETAPA_STATUS: Readonly<Record<Etapa, readonly Situacao[]>> = montarCombinacoes()
 
 export type IntencaoTransicao = 'correcao' | 'paralisacao' | 'avancar_etapa' | 'concluir' | 'retomar_andamento'
 
@@ -24,12 +38,18 @@ export type DescricaoTransicao = {
   para: { etapa: Etapa; status: Situacao | string }
   requerObservacao: boolean
   pontosSemResultado: number
+  reinicio: boolean
 }
 
 export type SituacaoAlcancavel = {
   situacao: Situacao | string
   disponivel: boolean
   motivo: string | null
+}
+
+export type OpcoesValidarTransicao = {
+  /** Correção de histórico: não exige aresta do grafo, só combinação etapa × situação. */
+  corrigindoHistorico?: boolean
 }
 
 export function validarCombinacaoEtapaStatus(
@@ -46,7 +66,8 @@ export function validarCombinacaoEtapaStatus(
   if (status === 'nao_iniciado' && etapa !== 'planejamento') return 'Situação não iniciada só combina com etapa planejamento.'
   if (!isStatusPadrao(status)) return 'Situação inválida.'
   const permitidos = COMBINACOES_ETAPA_STATUS[etapa]
-  if (!permitidos.includes(status)) return `Situação "${status}" não é permitida na etapa "${etapa}".`
+  if (!permitidos) return `Etapa "${etapa}" desconhecida.`
+  if (!permitidos.includes(status as Situacao)) return `Situação "${status}" não é permitida na etapa "${etapa}".`
   return null
 }
 
@@ -66,18 +87,21 @@ export function validarTransicao(
   observacao: string,
   pontosVinculados: Pick<Ponto, 'resultado'>[] = [],
   personalizados: StatusPersonalizado[] = [],
+  opcoes: OpcoesValidarTransicao = {},
 ): string | null {
   if (['em_correcao', 'paralisado'].includes(statusNovo) && !observacao.trim()) {
     return 'Informe observação para correção ou paralisação.'
   }
-  if (etapaAtual === 'concluido' && (etapaNova !== etapaAtual || statusNovo !== 'concluido')) {
-    return 'Protocolo concluído não pode retroceder.'
+  if (!opcoes.corrigindoHistorico) {
+    if (etapaAtual === 'concluido' && (etapaNova !== etapaAtual || statusNovo !== 'concluido')) {
+      return 'Protocolo concluído não pode retroceder.'
+    }
+    if (statusAtual === 'concluido' && statusNovo !== 'concluido') {
+      return 'Protocolo concluído não pode retroceder.'
+    }
   }
-  if (statusAtual === 'concluido' && statusNovo !== 'concluido') {
-    return 'Protocolo concluído não pode retroceder.'
-  }
-  if (etapaNova !== etapaAtual && ETAPAS_ORDEM.indexOf(etapaNova) < ETAPAS_ORDEM.indexOf(etapaAtual)) {
-    return 'Não é possível retornar para uma etapa anterior.'
+  if (!opcoes.corrigindoHistorico && etapaNova !== etapaAtual && !transicaoPermitida(etapaAtual, etapaNova)) {
+    return 'Transição não permitida para esta etapa.'
   }
   const combinacao = validarCombinacaoEtapaStatus(etapaNova, statusNovo, personalizados)
   if (combinacao) return combinacao
@@ -88,9 +112,7 @@ export function validarTransicao(
 }
 
 export function listarEtapasPermitidas(etapaAtual: Etapa): Etapa[] {
-  if (etapaAtual === 'concluido') return ['concluido']
-  const indice = ETAPAS_ORDEM.indexOf(etapaAtual)
-  return ETAPAS_ORDEM.slice(indice)
+  return listarDestinosEtapa(etapaAtual)
 }
 
 export function listarSituacoesAlcancaveis(
@@ -100,24 +122,25 @@ export function listarSituacoesAlcancaveis(
   observacao: string,
   pontosVinculados: Pick<Ponto, 'resultado'>[] = [],
   personalizados: StatusPersonalizado[] = [],
+  opcoes: OpcoesValidarTransicao = {},
 ): SituacaoAlcancavel[] {
   const padrao = COMBINACOES_ETAPA_STATUS[etapaAlvo].map((situacao) => ({
     situacao,
-    disponivel: !validarTransicao(etapaAtual, statusAtual, etapaAlvo, situacao, observacao, pontosVinculados, personalizados),
-    motivo: validarTransicao(etapaAtual, statusAtual, etapaAlvo, situacao, observacao, pontosVinculados, personalizados),
+    disponivel: !validarTransicao(etapaAtual, statusAtual, etapaAlvo, situacao, observacao, pontosVinculados, personalizados, opcoes),
+    motivo: validarTransicao(etapaAtual, statusAtual, etapaAlvo, situacao, observacao, pontosVinculados, personalizados, opcoes),
   }))
   if (etapaAlvo === 'concluido') return padrao
   const customs = personalizados.map((item) => ({
     situacao: item.id,
-    disponivel: !validarTransicao(etapaAtual, statusAtual, etapaAlvo, item.id, observacao, pontosVinculados, personalizados),
-    motivo: validarTransicao(etapaAtual, statusAtual, etapaAlvo, item.id, observacao, pontosVinculados, personalizados),
+    disponivel: !validarTransicao(etapaAtual, statusAtual, etapaAlvo, item.id, observacao, pontosVinculados, personalizados, opcoes),
+    motivo: validarTransicao(etapaAtual, statusAtual, etapaAlvo, item.id, observacao, pontosVinculados, personalizados, opcoes),
   }))
   const merged = [...padrao, ...customs]
   if (
     isFormatoStatusCustom(statusAtual) &&
     !merged.some((item) => item.situacao === statusAtual)
   ) {
-    const motivo = validarTransicao(etapaAtual, statusAtual, etapaAlvo, statusAtual, observacao, pontosVinculados, personalizados)
+    const motivo = validarTransicao(etapaAtual, statusAtual, etapaAlvo, statusAtual, observacao, pontosVinculados, personalizados, opcoes)
     merged.push({
       situacao: statusAtual,
       disponivel: !motivo,
@@ -135,8 +158,9 @@ export function motivoTransicaoIndisponivel(
   observacao: string,
   pontosVinculados: Pick<Ponto, 'resultado'>[] = [],
   personalizados: StatusPersonalizado[] = [],
+  opcoes: OpcoesValidarTransicao = {},
 ): string | null {
-  return validarTransicao(etapaAtual, statusAtual, etapaNova, statusNovo, observacao, pontosVinculados, personalizados)
+  return validarTransicao(etapaAtual, statusAtual, etapaNova, statusNovo, observacao, pontosVinculados, personalizados, opcoes)
 }
 
 export function descreverTransicao(
@@ -147,8 +171,9 @@ export function descreverTransicao(
   observacao: string,
   pontosVinculados: Pick<Ponto, 'resultado'>[] = [],
   personalizados: StatusPersonalizado[] = [],
+  opcoes: OpcoesValidarTransicao = {},
 ): DescricaoTransicao {
-  const erro = validarTransicao(etapaAtual, statusAtual, etapaNova, statusNovo, observacao, pontosVinculados, personalizados)
+  const erro = validarTransicao(etapaAtual, statusAtual, etapaNova, statusNovo, observacao, pontosVinculados, personalizados, opcoes)
   return {
     valido: !erro,
     erro,
@@ -156,6 +181,7 @@ export function descreverTransicao(
     para: { etapa: etapaNova, status: statusNovo },
     requerObservacao: ['em_correcao', 'paralisado'].includes(statusNovo),
     pontosSemResultado: pontosVinculados.filter((item) => !item.resultado).length,
+    reinicio: etapaNova !== etapaAtual && ehReinicio(etapaAtual, etapaNova),
   }
 }
 
@@ -174,8 +200,8 @@ export function aplicarIntencaoTransicao(
     case 'retomar_andamento':
       return { etapa: etapaAtual, status: 'em_andamento' }
     case 'avancar_etapa': {
-      const indice = ETAPAS_ORDEM.indexOf(etapaAtual)
-      const proxima = ETAPAS_ORDEM[Math.min(indice + 1, ETAPAS_ORDEM.length - 1)]
+      const proxima = proximoAvancoPreferido(etapaAtual)
+      if (!proxima) return { etapa: etapaAtual, status: statusAtual }
       const opcoes = COMBINACOES_ETAPA_STATUS[proxima]
       const preferida = opcoes.find((item) => item === 'em_andamento') ?? opcoes.find((item) => item !== 'concluido') ?? opcoes[0]
       return { etapa: proxima, status: preferida }

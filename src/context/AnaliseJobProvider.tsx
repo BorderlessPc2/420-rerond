@@ -19,7 +19,7 @@ import {
 import { humanizeAnaliseErrorMessage } from '../utils/analiseErrorMessage'
 import { isActiveJobState, type AnaliseJob } from '../models/AnaliseJob'
 import { useAuth } from '../auth/AuthProvider'
-import AnaliseFilaPanel from '../components/AnaliseFilaPanel'
+import { repararFilaAnalise } from '../services/solicitacao/analiseQueueClient'
 
 type SolicitacaoOverlayMeta = {
   titulo?: string
@@ -142,6 +142,8 @@ export default function AnaliseJobProvider() {
   const [fila, setFila] = useState<AnaliseFilaState>({ running: null, items: [] })
   const [filaBusy, setFilaBusy] = useState(false)
   const filaRunningRef = useRef<string | null>(null)
+  const filaRef = useRef<AnaliseFilaState>({ running: null, items: [] })
+  const repairAttemptedRef = useRef<string | null>(null)
 
   const dismissOverlay = useCallback(() => {
     const { solicitacaoId, jobId } = trackingRef.current
@@ -266,12 +268,32 @@ export default function AnaliseJobProvider() {
   }, [attachActiveJob])
 
   useEffect(() => {
+    filaRef.current = fila
+  }, [fila])
+
+  useEffect(() => {
     if (!user?.uid) {
       setFila({ running: null, items: [] })
       return
     }
     return subscribeAnaliseFila(user.uid, setFila)
   }, [user?.uid])
+
+  useEffect(() => {
+    if (!user?.uid || fila.items.length === 0) return
+    const waitingWithoutRunner = !fila.running?.jobId
+    if (!waitingWithoutRunner) return
+    const stuckKey = `${fila.items.length}:idle`
+    if (repairAttemptedRef.current === stuckKey) return
+    const timer = window.setTimeout(() => {
+      repairAttemptedRef.current = stuckKey
+      void repararFilaAnalise().catch((error) => {
+        console.error('Erro ao reparar fila de análises:', error)
+        repairAttemptedRef.current = null
+      })
+    }, 4000)
+    return () => window.clearTimeout(timer)
+  }, [fila.items.length, fila.running?.jobId, user?.uid])
 
   useEffect(() => {
     if (!fila.running) {
@@ -381,7 +403,18 @@ export default function AnaliseJobProvider() {
           } catch (error) {
             console.error('Erro ao finalizar análise:', error)
           }
-          dismissOverlay()
+          const { items, running } = filaRef.current
+          const hasQueueWaiters = items.length > 0
+          const promoting =
+            running?.jobId && running.jobId !== activeJobId
+          if (!hasQueueWaiters && !promoting) {
+            dismissOverlay()
+          } else {
+            setAnalisandoId(null)
+            setActiveJobId(null)
+            setActiveJob(null)
+            trackingRef.current = { solicitacaoId: null, jobId: null }
+          }
         }
       },
       (error) => {
@@ -420,6 +453,9 @@ export default function AnaliseJobProvider() {
   }, [overlayOculto, overlayMinimizado, chipIndicadorOculto])
 
   const overlayActive = Boolean(analisandoId && activeJobId)
+  const hasQueuePanel = fila.items.length > 0
+  const queueOnly = !overlayActive && hasQueuePanel
+  const shellActive = overlayActive || hasQueuePanel
   const jobState = activeJob?.state ?? meta.analiseJobStatus ?? null
   const isFailed =
     jobState === 'failed' || jobState === 'blocked' || jobState === 'stale'
@@ -460,7 +496,12 @@ export default function AnaliseJobProvider() {
     <AnaliseJobContext.Provider value={value}>
       <Outlet />
       <AnaliseProgressOverlay
-        active={overlayActive && !(overlayOculto && chipIndicadorOculto)}
+        active={shellActive && !(overlayOculto && chipIndicadorOculto)}
+        queueOnly={queueOnly}
+        fila={fila}
+        filaBusy={filaBusy}
+        onQueueRemove={(id) => void handleRemoveFromQueue(id)}
+        onQueueMove={(id, direction) => void handleMoveInQueue(id, direction)}
         titulo={meta.titulo}
         nomeConcessionaria={meta.nomeConcessionaria}
         concessionariaId={meta.concessionariaId}
@@ -488,12 +529,6 @@ export default function AnaliseJobProvider() {
           setChipIndicadorOculto(false)
         }}
         onDismissChip={() => setChipIndicadorOculto(true)}
-      />
-      <AnaliseFilaPanel
-        fila={fila}
-        busy={filaBusy}
-        onRemove={(id) => void handleRemoveFromQueue(id)}
-        onMove={(id, direction) => void handleMoveInQueue(id, direction)}
       />
     </AnaliseJobContext.Provider>
   )

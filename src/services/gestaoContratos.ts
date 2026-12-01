@@ -2,7 +2,8 @@ import { addDoc, collection, deleteField, doc, getDoc, getDocs, query, runTransa
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { auth, db, storage } from '../lib/firebase'
 import { validarInputPonto, validarInputProtocolo, validarInputContrato, type ContratoInput, type PontoInput, type ProtocoloInput } from './gestaoValidacao'
-import { validarTransicao } from './gestaoTransicoes'
+import { ehReinicio, progressoEtapaFluxo, type Etapa } from './gestaoFluxoGrafo'
+import { validarCombinacaoEtapaStatus, validarTransicao } from './gestaoTransicoes'
 import type { GestaoDashboardConfig } from './gestaoDashboardConfig'
 import type { StatusPersonalizado } from './gestaoStatusCatalogo'
 import { anexoGestaoPermitido, mimeAnexoGestao } from './gestaoAnexos'
@@ -23,12 +24,13 @@ export type Contrato = {
   statusPersonalizados?: StatusPersonalizado[]
   createdAt?: unknown
 }
-export type Etapa = 'planejamento' | 'elaboracao' | 'fase_1' | 'fase_2' | 'homologacao' | 'concluido'
+export type { Etapa } from './gestaoFluxoGrafo'
 export type Situacao = 'nao_iniciado' | 'em_andamento' | 'em_analise' | 'em_correcao' | 'aguardando_terceiros' | 'paralisado' | 'aprovado_concessionaria' | 'concluido'
+export type MovimentoLink = { url: string; rotulo?: string }
 export type Protocolo = {
   id: string; contratoId: string; titulo: string; concessionaria: string; rodovia: string
   numero?: string; etapa: Etapa; status: Situacao | string; previsao?: string; realizadoEm?: string
-  processoAnaliseId?: string; createdAt?: unknown
+  processoAnaliseId?: string; rodada?: number; createdAt?: unknown
 }
 export type Ponto = {
   id: string; contratoId: string; protocoloId: string | null; codigo: string; estado: string
@@ -39,6 +41,7 @@ export type Ponto = {
 export type Movimento = {
   id: string; tipo: string; em: string; autor: string; observacao: string
   etapa: Etapa; status: Situacao | string; anexos: { nome: string; url: string }[]
+  links?: MovimentoLink[]; rodada?: number; createdAt?: unknown
 }
 export type { ContratoInput, PontoInput, ProtocoloInput } from './gestaoValidacao'
 
@@ -59,10 +62,43 @@ export {
 } from './gestaoTransicoes'
 export type { DescricaoTransicao, IntencaoTransicao, SituacaoAlcancavel } from './gestaoTransicoes'
 
-const ETAPAS_ORDEM: Etapa[] = ['planejamento', 'elaboracao', 'fase_1', 'fase_2', 'homologacao', 'concluido']
 export const progressoEtapa = (etapa: Etapa) => {
-  const indice = Math.max(0, ETAPAS_ORDEM.indexOf(etapa))
-  return { indice, total: ETAPAS_ORDEM.length, percentual: Math.round((indice / (ETAPAS_ORDEM.length - 1)) * 100) }
+  const p = progressoEtapaFluxo(etapa)
+  return { indice: p.indice, total: p.total, percentual: p.percentual }
+}
+
+export const ordenarMovimentosCronologico = <T extends Pick<Movimento, 'em' | 'id'>>(lista: T[]): T[] =>
+  [...lista].sort((a, b) => {
+    const byEm = String(a.em ?? '').localeCompare(String(b.em ?? ''))
+    if (byEm !== 0) return byEm
+    return String(a.id ?? '').localeCompare(String(b.id ?? ''))
+  })
+
+export const situacaoVigenteDosMovimentos = (movimentos: Pick<Movimento, 'etapa' | 'status' | 'em' | 'id'>[]) => {
+  const ultimo = ordenarMovimentosCronologico(movimentos).at(-1)
+  return {
+    etapa: (ultimo?.etapa ?? 'planejamento') as Etapa,
+    status: ultimo?.status ?? 'nao_iniciado',
+  }
+}
+
+const validarLinksMovimento = (links: MovimentoLink[] | undefined): string | null => {
+  if (!links?.length) return null
+  for (const item of links) {
+    const url = item.url.trim()
+    if (!/^https?:\/\//i.test(url)) return 'Cada link deve começar com http:// ou https://.'
+  }
+  return null
+}
+
+const mensagemErroUploadGestao = (err: unknown): string => {
+  const texto = err instanceof Error ? err.message : String(err)
+  if (/permission|unauthorized|403/i.test(texto)) {
+    return 'Permissão negada ao enviar o anexo. Verifique login e tente de novo sem fechar o formulário.'
+  }
+  if (/size|payload|413/i.test(texto)) return 'Anexo excede 20 MB.'
+  if (/invalid|type|mime/i.test(texto)) return 'Tipo de arquivo não permitido. Use PDF, Word, TXT, PNG ou JPEG.'
+  return texto || 'Erro ao enviar anexo.'
 }
 const gestaoAutorAtual = () => {
   const user = auth.currentUser
@@ -204,13 +240,8 @@ const apagarAnexosMovimento = async (anexos: { url?: string }[]) => {
   }))
 }
 
-export const situacaoAposExcluirMovimento = (restantes: Pick<Movimento, 'etapa' | 'status'>[]) => {
-  const ultimo = restantes.at(-1)
-  return {
-    etapa: ultimo?.etapa ?? 'planejamento' as const,
-    status: ultimo?.status ?? 'nao_iniciado' as const,
-  }
-}
+export const situacaoAposExcluirMovimento = (restantes: Pick<Movimento, 'etapa' | 'status' | 'em' | 'id'>[]) =>
+  situacaoVigenteDosMovimentos(restantes)
 
 export const excluirProtocolo = async (contratoId: string, id: string) => {
   const protocolo = await getProtocolo(contratoId, id)
@@ -347,23 +378,41 @@ export const listMovimentos = async (contratoId: string, protocoloId: string) =>
   return snap.docs
     .map((item) => ({ id: item.id, ...item.data() }) as Movimento & { contratoId: string; protocoloId: string })
     .filter((item) => item.contratoId === contratoId)
-    .sort((a, b) => a.em.localeCompare(b.em))
+    .sort((a, b) => a.em.localeCompare(b.em) || a.id.localeCompare(b.id))
 }
 export const atualizarMovimento = async (
   contratoId: string,
   protocoloId: string,
   movimentoId: string,
-  input: Pick<Movimento, 'tipo' | 'observacao' | 'em'> & { files?: File[] },
+  input: Pick<Movimento, 'tipo' | 'observacao' | 'em' | 'etapa' | 'status'> & {
+    files?: File[]
+    links?: MovimentoLink[]
+  },
 ) => {
   if (!input.tipo.trim() || !input.em || !Number.isFinite(Date.parse(input.em))) throw new Error('Informe tipo e data válida.')
+  const linksError = validarLinksMovimento(input.links)
+  if (linksError) throw new Error(linksError)
   const movimentos = await listMovimentos(contratoId, protocoloId)
   const atual = movimentos.find((item) => item.id === movimentoId)
   if (!atual) throw new Error('Movimentação não encontrada neste protocolo.')
+  const contrato = await getContrato(contratoId)
+  const combinacao = validarCombinacaoEtapaStatus(input.etapa, input.status, contrato?.statusPersonalizados ?? [])
+  if (combinacao) throw new Error(combinacao)
+  if (['em_correcao', 'paralisado'].includes(String(input.status)) && !input.observacao.trim()) {
+    throw new Error('Informe observação para correção ou paralisação.')
+  }
   const files = input.files ?? []
   if (files.some((file) => file.size > 20 * 1024 * 1024)) throw new Error('Cada anexo deve ter até 20 MB.')
   if (files.some((file) => !anexoGestaoPermitido(file))) throw new Error('Anexe apenas PDF, Word, TXT, PNG ou JPEG.')
+  const ordenados = ordenarMovimentosCronologico(movimentos)
+  const idMaisRecente = ordenados.at(-1)?.id
+  const alteraCabecalho = idMaisRecente === movimentoId
   const anexos = [...(atual.anexos ?? [])]
   const enviados: string[] = []
+  const links = (input.links ?? atual.links ?? []).map((item) => ({
+    url: item.url.trim(),
+    ...(item.rotulo?.trim() ? { rotulo: item.rotulo.trim().slice(0, 120) } : {}),
+  }))
   try {
     for (const file of files) {
       const path = `gestaoContratos/${contratoId}/${protocoloId}/${movimentoId}/${crypto.randomUUID()}/${file.name}`
@@ -371,28 +420,51 @@ export const atualizarMovimento = async (
       enviados.push(path)
       anexos.push({ nome: file.name, url: await getDownloadURL(uploaded.ref) })
     }
-    await updateDoc(doc(db, 'gestaoMovimentos', movimentoId), {
+    const protocolo = await getProtocolo(contratoId, protocoloId)
+  const patchMovimento: Record<string, unknown> = {
       tipo: input.tipo.trim(),
       observacao: input.observacao.trim(),
       em: input.em,
+      etapa: input.etapa,
+      status: input.status,
       anexos,
-    })
+      links,
+    }
+    if (alteraCabecalho && protocolo) {
+      const reinicio = ehReinicio(atual.etapa, input.etapa)
+      const rodadaAtual = protocolo.rodada ?? 1
+      const proximaRodada = reinicio ? rodadaAtual + 1 : rodadaAtual
+      if (reinicio) patchMovimento.rodada = proximaRodada
+      await runTransaction(db, async (transaction) => {
+        const current = await transaction.get(doc(db, 'gestaoProtocolos', protocoloId))
+        if (!current.exists() || current.data().contratoId !== contratoId) throw new Error('Protocolo não encontrado neste contrato.')
+        transaction.update(doc(db, 'gestaoMovimentos', movimentoId), patchMovimento)
+        transaction.update(current.ref, {
+          etapa: input.etapa,
+          status: input.status,
+          ...(reinicio ? { rodada: proximaRodada } : {}),
+        })
+      })
+    } else {
+      await updateDoc(doc(db, 'gestaoMovimentos', movimentoId), patchMovimento)
+    }
   } catch (err) {
     await Promise.all(
       enviados.map((path) =>
         deleteObject(ref(storage, path)).catch(() => undefined),
       ),
     )
-    throw err
+    if (enviados.length) throw new Error(mensagemErroUploadGestao(err))
+    throw err instanceof Error ? err : new Error('Erro ao atualizar movimentação.')
   }
 }
 
 export const excluirMovimento = async (contratoId: string, protocoloId: string, movimentoId: string) => {
   const movimentos = await listMovimentos(contratoId, protocoloId)
-  const alvoIndex = movimentos.findIndex((item) => item.id === movimentoId)
-  if (alvoIndex < 0) throw new Error('Movimentação não encontrada neste protocolo.')
-  const alvo = movimentos[alvoIndex]
-  const eraAMaisRecente = alvoIndex === movimentos.length - 1
+  const ordenados = ordenarMovimentosCronologico(movimentos)
+  const alvo = movimentos.find((item) => item.id === movimentoId)
+  if (!alvo) throw new Error('Movimentação não encontrada neste protocolo.')
+  const eraAMaisRecente = ordenados.at(-1)?.id === movimentoId
   await apagarAnexosMovimento(alvo.anexos ?? [])
   const situacao = situacaoAposExcluirMovimento(movimentos.filter((item) => item.id !== movimentoId))
   await runTransaction(db, async (transaction) => {
@@ -404,8 +476,21 @@ export const excluirMovimento = async (contratoId: string, protocoloId: string, 
     if (eraAMaisRecente) transaction.update(current.ref, situacao)
   })
 }
-export const registrarMovimento = async (contratoId: string, protocoloId: string, input: Pick<Movimento, 'tipo' | 'observacao' | 'etapa' | 'status'> & { em: string; files?: File[]; numero?: string; previsao?: string; realizadoEm?: string }) => {
+export const registrarMovimento = async (
+  contratoId: string,
+  protocoloId: string,
+  input: Pick<Movimento, 'tipo' | 'observacao' | 'etapa' | 'status'> & {
+    em: string
+    files?: File[]
+    links?: MovimentoLink[]
+    numero?: string
+    previsao?: string
+    realizadoEm?: string
+  },
+) => {
   if (!input.tipo.trim() || !input.em || !Number.isFinite(Date.parse(input.em))) throw new Error('Informe tipo e data válida.')
+  const linksError = validarLinksMovimento(input.links)
+  if (linksError) throw new Error(linksError)
   const protocolo = await getProtocolo(contratoId, protocoloId)
   if (!protocolo) throw new Error('Protocolo não encontrado neste contrato.')
   const pontosVinculados = (await getDocs(query(collection(db, 'gestaoPontos'), where('contratoId', '==', contratoId), where('protocoloId', '==', protocoloId)))).docs.map((item) => item.data() as Ponto)
@@ -423,6 +508,13 @@ export const registrarMovimento = async (contratoId: string, protocoloId: string
   const files = input.files ?? []
   if (files.some((file) => file.size > 20 * 1024 * 1024)) throw new Error('Cada anexo deve ter até 20 MB.')
   if (files.some((file) => !anexoGestaoPermitido(file))) throw new Error('Anexe apenas PDF, Word, TXT, PNG ou JPEG.')
+  const reinicio = ehReinicio(protocolo.etapa, input.etapa)
+  const rodadaAtual = protocolo.rodada ?? 1
+  const proximaRodada = reinicio ? rodadaAtual + 1 : rodadaAtual
+  const links = (input.links ?? []).map((item) => ({
+    url: item.url.trim(),
+    ...(item.rotulo?.trim() ? { rotulo: item.rotulo.trim().slice(0, 120) } : {}),
+  }))
   const movementRef = doc(collection(db, 'gestaoMovimentos'))
   const anexos: Movimento['anexos'] = []
   const enviados: string[] = []
@@ -446,10 +538,14 @@ export const registrarMovimento = async (contratoId: string, protocoloId: string
         status: input.status,
         autor: gestaoAutorAtual(),
         anexos,
+        links,
+        rodada: proximaRodada,
+        createdAt: serverTimestamp(),
       })
       transaction.update(current.ref, {
         etapa: input.etapa,
         status: input.status,
+        rodada: proximaRodada,
         ...(input.numero !== undefined ? { numero: input.numero.trim() } : {}),
         ...(input.previsao !== undefined ? { previsao: input.previsao } : {}),
         ...(input.realizadoEm !== undefined ? { realizadoEm: input.realizadoEm } : {}),
@@ -457,6 +553,7 @@ export const registrarMovimento = async (contratoId: string, protocoloId: string
     })
   } catch (err) {
     await Promise.all(enviados.map((path) => deleteObject(ref(storage, path)).catch(() => undefined)))
+    if (enviados.length) throw new Error(mensagemErroUploadGestao(err))
     throw err instanceof Error ? err : new Error('Erro ao registrar movimentação.')
   }
 }

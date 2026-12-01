@@ -1,7 +1,7 @@
 import { progressoEtapa, type Etapa, type Situacao } from '../../services/gestaoContratos'
 import { rotuloEtapaDashboard } from '../../services/gestaoDashboardConfig'
 import type { GestaoDashboardConfig } from '../../services/gestaoDashboardConfig'
-import { ETAPAS_ORDEM } from '../../services/gestaoTransicoes'
+import { ETAPAS_RAMO, ETAPAS_STEPPER_LINHA } from '../../services/gestaoFluxoGrafo'
 
 type GestaoEtapaStepperProps = {
   etapa: Etapa
@@ -20,15 +20,21 @@ const situacaoRingClass = (status: Situacao | string) => {
 export default function GestaoEtapaStepper({ etapa, status, pulse, dashboardConfig }: GestaoEtapaStepperProps) {
   const progresso = progressoEtapa(etapa)
   const rotuloEtapa = (valor: Etapa) => rotuloEtapaDashboard(valor, dashboardConfig)
+  const emRamo = ETAPAS_RAMO.includes(etapa)
   return (
-    <div className={`gestao-etapa-stepper ${pulse ? 'is-pulse' : ''}`} aria-label={`Etapa ${rotuloEtapa(etapa)} de ${ETAPAS_ORDEM.length}`}>
+    <div className={`gestao-etapa-stepper ${pulse ? 'is-pulse' : ''}`} aria-label={`Etapa ${rotuloEtapa(etapa)} de ${ETAPAS_STEPPER_LINHA.length}`}>
+      {emRamo && (
+        <p className="gestao-stepper-branch" role="status">
+          Ramo atual: <strong>{rotuloEtapa(etapa)}</strong>
+        </p>
+      )}
       <div className="gestao-stage-track">
         <span style={{ inlineSize: `${((progresso.indice + 0.5) / progresso.total) * 100}%` }} />
       </div>
       <ol className="gestao-stepper-nodes">
-        {ETAPAS_ORDEM.map((item, index) => {
+        {ETAPAS_STEPPER_LINHA.map((item, index) => {
           const done = index <= progresso.indice
-          const current = item === etapa
+          const current = item === etapa || (emRamo && index === progresso.indice)
           return (
             <li key={item} className={`gestao-stepper-node ${done ? 'is-done' : ''} ${current ? 'is-current' : ''}`}>
               <span className={`gestao-stepper-dot ${current ? situacaoRingClass(status) : ''}`} aria-hidden="true" />

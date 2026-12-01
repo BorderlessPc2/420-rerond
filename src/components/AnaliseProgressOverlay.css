@@ -656,6 +656,103 @@
   }
 }
 
+.apo-queue {
+  margin: 12px 0 10px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid #dbeafe;
+  background: #f8fbff;
+}
+
+.apo-queue-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.apo-queue-head strong {
+  font-size: 12px;
+  color: #1e3a8a;
+}
+
+.apo-queue-head span {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.apo-queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.apo-queue-item {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.apo-queue-pos {
+  font-size: 11px;
+  font-weight: 800;
+  color: #475569;
+  text-align: center;
+}
+
+.apo-queue-copy strong {
+  display: block;
+  font-size: 12px;
+  color: #111827;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+
+.apo-queue-copy small {
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.apo-queue-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.apo-queue-actions button {
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: #374151;
+  padding: 2px 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.apo-queue-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.apo-queue-actions button.danger {
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
 @media (max-width: 560px) {
   .apo-card {
     width: min(100%, 400px);

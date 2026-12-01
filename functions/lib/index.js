@@ -287,18 +287,26 @@ exports.analisarSolicitacao = (0, https_1.onCall)({
         }
     }
     const titulo = typeof data.titulo === "string" ? data.titulo : "";
-    const outcome = await (0, analiseQueueService_1.enqueueOrStartAnalise)({
-        db,
-        collection: COLLECTION,
-        solicitacaoId,
-        userId: request.auth.uid,
-        titulo,
-        promptCustomizado,
-        tiposProjetoPraComparar,
-        escopoAnalise,
-        solicitacaoHasActiveJob: false,
-        activeJobId: null,
-    });
+    let outcome;
+    try {
+        outcome = await (0, analiseQueueService_1.enqueueOrStartAnalise)({
+            db,
+            collection: COLLECTION,
+            solicitacaoId,
+            userId: request.auth.uid,
+            titulo,
+            promptCustomizado,
+            tiposProjetoPraComparar,
+            escopoAnalise,
+            solicitacaoHasActiveJob: false,
+            activeJobId: null,
+        });
+    }
+    catch (error) {
+        console.error("enqueueOrStartAnalise failed", { solicitacaoId, error });
+        const message = error instanceof Error ? error.message : "Falha ao enfileirar ou iniciar a análise.";
+        throw new https_1.HttpsError("internal", message);
+    }
     if (outcome.kind === "queued") {
         return {
             solicitacaoId: outcome.solicitacaoId,
@@ -341,7 +349,12 @@ exports.gerenciarFilaAnalise = (0, https_1.onCall)({
         await (0, analiseQueueService_1.reorderQueue)(userId, queueItemIds);
         return { ok: true };
     }
-    throw new https_1.HttpsError("invalid-argument", "action inválida. Use remove ou reorder.");
+    if (action === "repair") {
+        const collection = COLLECTION;
+        await (0, analiseQueueService_1.ensureQueueProgress)({ db, collection, userId });
+        return { ok: true };
+    }
+    throw new https_1.HttpsError("invalid-argument", "action inválida. Use remove, reorder ou repair.");
 });
 exports.processAnaliseJob = (0, firestore_2.onDocumentCreated)({
     document: `${COLLECTION}/{solicitacaoId}/analiseJobs/{jobId}`,

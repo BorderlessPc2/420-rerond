@@ -8,6 +8,7 @@ import PontoIconBar from '../components/gestao/PontoIconBar'
 import PontoPainelModal from '../components/gestao/PontoPainelModal'
 import type { PontoPainelTab } from '../components/gestao/pontoPainelTypes'
 import { ordenarPontos, type GestaoOrdemPonto } from '../services/gestaoLista'
+import { resumoCoordenadasPonto } from '../utils/gestaoCoordenadas'
 import { nomeGestao } from './gestaoUi'
 import SelectDropdown from '../components/ui/selectDropdown'
 
@@ -32,6 +33,11 @@ export default function GestaoPontos() {
   const [latitude, setLatitude] = useState('')
   const [longitude, setLongitude] = useState('')
   const [precisao, setPrecisao] = useState<Ponto['precisao']>('confirmada')
+  const previewNovasCoordenadas = useMemo(() => {
+    const lat = latitude.trim() ? Number(latitude) : Number.NaN
+    const lon = longitude.trim() ? Number(longitude) : Number.NaN
+    return resumoCoordenadasPonto(lat, lon, precisao)
+  }, [latitude, longitude, precisao])
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [creating, setCreating] = useState(false)
@@ -261,13 +267,22 @@ export default function GestaoPontos() {
             </select>
           </label>
           <label>
-            Latitude
+            Latitude (° decimal)
             <input name="latitude" type="number" step="any" value={latitude} onChange={(e) => setLatitude(e.target.value)} />
           </label>
           <label>
-            Longitude
+            Longitude (° decimal)
             <input name="longitude" type="number" step="any" value={longitude} onChange={(e) => setLongitude(e.target.value)} />
           </label>
+          {!previewNovasCoordenadas.pendente ? (
+            <p className="gestao-coordenadas-preview gestao-ponto-painel-hint">
+              <small>
+                <strong>Decimal:</strong> {previewNovasCoordenadas.decimal}
+                <br />
+                <strong>Graus (GMS):</strong> {previewNovasCoordenadas.graus}
+              </small>
+            </p>
+          ) : null}
           <label>
             Precisão
             <select name="precisao" value={precisao} onChange={(e) => setPrecisao(e.target.value as Ponto['precisao'])}>
@@ -309,6 +324,7 @@ export default function GestaoPontos() {
           {pontosLista.map((p) => {
             const proc = protocolos.find((item) => item.id === p.protocoloId)
             const situacao = pontoStatus(p, proc)
+            const coordenadas = resumoCoordenadasPonto(p.latitude, p.longitude, p.precisao)
             return (
               <li className={`gestao-point-row${selecionados.includes(p.id) ? ' is-selected' : ''}`} key={p.id}>
                 <label className="gestao-point-check">
@@ -320,11 +336,19 @@ export default function GestaoPontos() {
                   <span>
                     {p.estado} · {p.rodovia} km {p.km} · {p.concessionaria}
                   </span>
-                  <small>
-                    {p.tipo === 'regularizacao' ? 'Regularização' : 'Nova implantação'} ·{' '}
-                    {!Number.isFinite(p.latitude) || !Number.isFinite(p.longitude)
-                      ? 'Coordenadas pendentes'
-                      : `${p.latitude}, ${p.longitude} (${p.precisao || 'precisão não informada'})`}
+                  <small className="gestao-coordenadas-resumo">
+                    {p.tipo === 'regularizacao' ? 'Regularização' : 'Nova implantação'}
+                    {coordenadas.pendente ? (
+                      <> · Coordenadas pendentes</>
+                    ) : (
+                      <>
+                        {' '}
+                        · <span className="gestao-coordenadas-linha">{coordenadas.decimal}</span>
+                        {' '}
+                        · <span className="gestao-coordenadas-linha">Graus: {coordenadas.graus}</span>
+                        {coordenadas.precisao ? <> · {coordenadas.precisao}</> : null}
+                      </>
+                    )}
                   </small>
                 </div>
                 <div className="gestao-point-row-aside">

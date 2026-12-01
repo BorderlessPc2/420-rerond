@@ -9,7 +9,11 @@ import {
   Maximize2,
   EyeOff,
   X,
+  ChevronDown,
+  ChevronUp,
+  Trash2,
 } from 'lucide-react'
+import type { AnaliseFilaItem, AnaliseFilaState } from '../services/solicitacao/analiseQueueClient'
 import {
   type AnaliseJobState,
   JOB_STATE_LABELS,
@@ -39,6 +43,13 @@ export type AnaliseProgressOverlayProps = {
   onShow?: () => void
   /** Remove o chip flutuante da tela (análise continua). */
   onDismissChip?: () => void
+  /** Fila aguardando — exibida no mesmo modal de progresso. */
+  fila?: AnaliseFilaState
+  filaBusy?: boolean
+  onQueueRemove?: (queueItemId: string) => void
+  onQueueMove?: (queueItemId: string, direction: 'up' | 'down') => void
+  /** Sem job rastreado no cliente, só fila / transição. */
+  queueOnly?: boolean
 }
 
 type Stage = {
@@ -131,7 +142,14 @@ export default function AnaliseProgressOverlay({
   onHide,
   onShow,
   onDismissChip,
+  fila,
+  filaBusy = false,
+  onQueueRemove,
+  onQueueMove,
+  queueOnly = false,
 }: AnaliseProgressOverlayProps) {
+  const queueItems = fila?.items ?? []
+  const showQueue = queueItems.length > 0
   const [simulatedPercent, setSimulatedPercent] = useState(0)
   const [simulatedStageIndex, setSimulatedStageIndex] = useState(0)
   const usesRealJob = Boolean(jobState)
@@ -153,11 +171,12 @@ export default function AnaliseProgressOverlay({
   }, [jobState, simulatedStageIndex])
 
   const displayPercent = useMemo(() => {
+    if (queueOnly && !usesRealJob) return 0
     if (isFailed) return 0
     if (jobState === 'completed') return 100
     if (typeof progress === 'number' && progress > 0) return Math.round(progress)
     return Math.round(simulatedPercent)
-  }, [jobState, progress, simulatedPercent])
+  }, [jobState, progress, simulatedPercent, queueOnly, usesRealJob])
 
   const current = STAGES[Math.min(stageIndex, STAGES.length - 1)]
 
@@ -218,8 +237,12 @@ export default function AnaliseProgressOverlay({
         >
           <Sparkles size={16} className="apo-hidden-chip-icon" aria-hidden />
           <span className="apo-hidden-chip-copy">
-            <strong>Análise em andamento</strong>
-            <span>{displayPercent}% · {jobState ? JOB_STATE_LABELS[jobState] : current.label}</span>
+            <strong>{queueOnly ? 'Fila de análises' : 'Análise em andamento'}</strong>
+            <span>
+              {queueOnly
+                ? `${queueItems.length} aguardando`
+                : `${displayPercent}% · ${jobState ? JOB_STATE_LABELS[jobState] : current.label}`}
+            </span>
           </span>
           <span className="apo-hidden-chip-action">Exibir</span>
         </button>
@@ -313,37 +336,110 @@ export default function AnaliseProgressOverlay({
         </div>
 
         <h2 id="apo-title" className="apo-title">
-          {jobState === 'blocked' ? 'Análise bloqueada' : jobState === 'stale' ? 'Análise interrompida' : isFailed ? 'Falha na análise' : 'Gerando relatório técnico'}
+          {queueOnly
+            ? 'Aguardando na fila'
+            : jobState === 'blocked'
+              ? 'Análise bloqueada'
+              : jobState === 'stale'
+                ? 'Análise interrompida'
+                : isFailed
+                  ? 'Falha na análise'
+                  : 'Gerando relatório técnico'}
         </h2>
         <p className="apo-subtitle">
-          Processando <strong title={shortTitle}>{shortTitle}</strong>
-          {' · '}
-          <span className="apo-concessionaria">{concessionariaLabel}</span>
+          {queueOnly ? (
+            <>
+              <strong>{queueItems.length}</strong> análise{queueItems.length === 1 ? '' : 's'} na fila
+              {showQueue ? ' — a próxima inicia automaticamente quando possível.' : ''}
+            </>
+          ) : (
+            <>
+              Processando <strong title={shortTitle}>{shortTitle}</strong>
+              {' · '}
+              <span className="apo-concessionaria">{concessionariaLabel}</span>
+            </>
+          )}
         </p>
 
-        <div className="apo-percent-block" aria-live="polite">
-          <div className="apo-percent">{displayPercent}%</div>
-          <div className="apo-current-stage">
-            <StageIcon kind={current.icon} active />
-            <div>
-              <div className="apo-current-label">{currentLabel}</div>
-              <div className="apo-current-detail">{currentDetail}</div>
+        {!queueOnly && (
+          <>
+            <div className="apo-percent-block" aria-live="polite">
+              <div className="apo-percent">{displayPercent}%</div>
+              <div className="apo-current-stage">
+                <StageIcon kind={current.icon} active />
+                <div>
+                  <div className="apo-current-label">{currentLabel}</div>
+                  <div className="apo-current-detail">{currentDetail}</div>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
-        <div
-          className="apo-bar"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={displayPercent}
-          aria-label="Progresso da análise"
-        >
-          <div className="apo-bar-fill" style={{ width: `${displayPercent}%` }} />
-          <div className="apo-bar-glow" style={{ left: `calc(${displayPercent}% - 12px)` }} />
-        </div>
+            <div
+              className="apo-bar"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={displayPercent}
+              aria-label="Progresso da análise"
+            >
+              <div className="apo-bar-fill" style={{ width: `${displayPercent}%` }} />
+              <div className="apo-bar-glow" style={{ left: `calc(${displayPercent}% - 12px)` }} />
+            </div>
+          </>
+        )}
 
+        {showQueue && (
+          <section className="apo-queue" aria-label="Fila de análises">
+            <div className="apo-queue-head">
+              <strong>Na fila</strong>
+              <span>{queueItems.length} aguardando</span>
+            </div>
+            <ol className="apo-queue-list">
+              {queueItems.map((item: AnaliseFilaItem, index) => (
+                <li key={item.id} className="apo-queue-item">
+                  <span className="apo-queue-pos">{index + 1}</span>
+                  <div className="apo-queue-copy">
+                    <strong title={item.titulo || item.solicitacaoId}>
+                      {item.titulo || `Solicitação ${item.solicitacaoId.slice(0, 8)}…`}
+                    </strong>
+                    <small>Aguardando vez</small>
+                  </div>
+                  {onQueueRemove && onQueueMove && (
+                    <div className="apo-queue-actions">
+                      <button
+                        type="button"
+                        disabled={filaBusy || index === 0}
+                        onClick={() => onQueueMove(item.id, 'up')}
+                        aria-label="Subir na fila"
+                      >
+                        <ChevronUp size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={filaBusy || index === queueItems.length - 1}
+                        onClick={() => onQueueMove(item.id, 'down')}
+                        aria-label="Descer na fila"
+                      >
+                        <ChevronDown size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        disabled={filaBusy}
+                        onClick={() => onQueueRemove(item.id)}
+                        aria-label="Remover da fila"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        {!queueOnly && (
         <ol className="apo-stages">
           {STAGES.map((stage, index) => {
             const done = index < stageIndex
@@ -367,9 +463,12 @@ export default function AnaliseProgressOverlay({
             )
           })}
         </ol>
+        )}
 
         <p className="apo-hint">
-          {isFailed
+          {queueOnly
+            ? 'Você pode reordenar ou remover itens. Minimize para continuar navegando — a próxima análise inicia sozinha.'
+            : isFailed
             ? jobState === 'blocked' && /cr[eé]dito|billing|cota/i.test(errorMessage ?? '')
               ? 'Corrija créditos ou billing do provedor e tente novamente manualmente.'
               : jobState === 'stale'
@@ -378,7 +477,7 @@ export default function AnaliseProgressOverlay({
             : 'Minimize ou oculte para navegar livremente. A análise continua em segundo plano.'}
         </p>
 
-        {!isFailed && (
+        {(!isFailed || queueOnly) && (
           <div className="apo-running-actions">
             <button type="button" className="apo-minimize-cta" onClick={() => onMinimize?.()}>
               <Minimize2 size={15} />
