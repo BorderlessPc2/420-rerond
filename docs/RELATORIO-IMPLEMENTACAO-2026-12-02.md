@@ -2,7 +2,7 @@
 
 **Data:** 02/12/2026  
 **Projeto:** 420-rerond  
-**Branch:** `main`  
+**Branch:** `main` (commit `e39e4d4`, push OK — conta GitHub LorenzoIrigoite)  
 **Aplicação:** https://rerond-c747b.web.app  
 **Firebase project:** `rerond-c747b`  
 **Referências:** Camada B em `docs/contexto/CONTEXTO-FEEDBACK-CLIENTE-2026-11-30.md`; spec `docs/superpowers/specs/2026-12-02-cronograma-semanal.md`
