@@ -79,6 +79,9 @@ service cloud.firestore {
           'contratoId', 'protocoloId', 'tipo', 'data', 'titulo', 'origem',
           'etapaRef', 'semanaInicio', 'criadoEm', 'atualizadoEm',
         ])
+        && exists(/databases/$(database)/documents/gestaoContratos/$(data.contratoId))
+        && exists(/databases/$(database)/documents/gestaoProtocolos/$(data.protocoloId))
+        && get(/databases/$(database)/documents/gestaoProtocolos/$(data.protocoloId)).data.contratoId == data.contratoId
         && shortText(data.contratoId, 128)
         && shortText(data.protocoloId, 128)
         && validMarcoTipo(data.tipo)
@@ -180,6 +183,18 @@ service cloud.firestore {
         && anexo.url.matches('^https://firebasestorage\\.googleapis\\.com/v0/b/[^/]+/o/gestaoContratos%2F' + contratoId + '%2F' + protocoloId + '%2F' + movimentoId + '%2F.*');
     }
 
+    function validMovimentoAutorCriacao(data) {
+      return data.autor is string
+        && data.autor.size() > 0
+        && data.autor.size() <= 320
+        && (data.autor == request.auth.uid
+          || (request.auth.token.email != null && data.autor == request.auth.token.email));
+    }
+
+    function validMovimentoAutor(data) {
+      return data.autor is string && data.autor.size() > 0 && data.autor.size() <= 320;
+    }
+
     function validMovimento(data, movimentoId) {
       return data.keys().hasAll(['contratoId', 'protocoloId', 'tipo', 'observacao', 'em', 'etapa', 'status', 'autor', 'anexos'])
         && data.keys().hasOnly([
@@ -190,9 +205,7 @@ service cloud.firestore {
         && shortText(data.tipo, 120) && data.observacao is string && data.observacao.size() <= 5000
         && optionalDate(data, 'em') && data.em != ''
         && validStage(data.etapa) && validStatus(data.status)
-        && data.autor is string && data.autor.size() <= 320
-        && (data.autor == request.auth.uid
-          || (request.auth.token.email != null && data.autor == request.auth.token.email))
+        && validMovimentoAutor(data)
         && data.anexos is list && data.anexos.size() <= 10
         && validMovimentoLinks(data.links)
         && optionalRodada(data)
@@ -279,7 +292,10 @@ service cloud.firestore {
             request.resource.data.contratoId
           ));
       allow update: if request.auth != null && validPonto(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['protocoloId', 'codigo', 'estado', 'km', 'tipo', 'concessionaria', 'rodovia', 'resultado', 'latitude', 'longitude', 'precisao', 'previsao', 'realizadoEm'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'protocoloId', 'codigo', 'estado', 'km', 'tipo', 'concessionaria', 'rodovia',
+          'resultado', 'latitude', 'longitude', 'precisao', 'previsao', 'realizadoEm',
+        ])
         && request.resource.data.contratoId == resource.data.contratoId
         && (request.resource.data.protocoloId == null
           || protocoloReferenciaPontoOk(
@@ -292,6 +308,7 @@ service cloud.firestore {
     match /gestaoMovimentos/{movimentoId} {
       allow read: if request.auth != null;
       allow create: if request.auth != null && validMovimento(request.resource.data, movimentoId)
+        && validMovimentoAutorCriacao(request.resource.data)
         && exists(/databases/$(database)/documents/gestaoProtocolos/$(request.resource.data.protocoloId))
         && get(/databases/$(database)/documents/gestaoProtocolos/$(request.resource.data.protocoloId)).data.contratoId == request.resource.data.contratoId
         && getAfter(/databases/$(database)/documents/gestaoProtocolos/$(request.resource.data.protocoloId)).data.etapa == request.resource.data.etapa
