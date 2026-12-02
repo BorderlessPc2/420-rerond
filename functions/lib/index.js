@@ -280,9 +280,13 @@ exports.analisarSolicitacao = (0, https_1.onCall)({
         "continuation_waiting",
     ]);
     if (activeJobId && activeJobStatus && activeStates.has(activeJobStatus)) {
-        const heartbeatAt = data.heartbeatAt?.toMillis?.() ?? data.updatedAt?.toMillis?.() ?? 0;
-        const deadlineAt = data.deadlineAt?.toMillis?.() ?? 0;
-        if (!(0, analysisPolicy_1.isJobStale)(activeJobStatus, heartbeatAt) && (!deadlineAt || deadlineAt > Date.now())) {
+        const jobSnap = await docRef.collection("analiseJobs").doc(activeJobId).get();
+        const job = jobSnap.exists ? jobSnap.data() : null;
+        const heartbeatAt = job?.heartbeatAt?.toMillis?.() ?? job?.updatedAt?.toMillis?.()
+            ?? data.heartbeatAt?.toMillis?.() ?? data.updatedAt?.toMillis?.() ?? 0;
+        const deadlineAt = job?.deadlineAt?.toMillis?.() ?? data.deadlineAt?.toMillis?.() ?? 0;
+        const statusForStale = job?.state ? String(job.state) : activeJobStatus;
+        if (!(0, analysisPolicy_1.isJobStale)(statusForStale, heartbeatAt) && (!deadlineAt || deadlineAt > Date.now())) {
             return { jobId: activeJobId, solicitacaoId, reused: true };
         }
     }
@@ -354,7 +358,71 @@ exports.gerenciarFilaAnalise = (0, https_1.onCall)({
         await (0, analiseQueueService_1.ensureQueueProgress)({ db, collection, userId });
         return { ok: true };
     }
-    throw new https_1.HttpsError("invalid-argument", "action inválida. Use remove, reorder ou repair.");
+    if (action === "releaseStale") {
+        const solicitacaoId = String(request.data?.solicitacaoId ?? "").trim();
+        if (!solicitacaoId) {
+            throw new https_1.HttpsError("invalid-argument", "solicitacaoId é obrigatório.");
+        }
+        const solicitacaoRef = db.collection(COLLECTION).doc(solicitacaoId);
+        const solicitacaoSnap = await solicitacaoRef.get();
+        if (!solicitacaoSnap.exists) {
+            throw new https_1.HttpsError("not-found", "Solicitação não encontrada.");
+        }
+        const sol = solicitacaoSnap.data();
+        const jobId = String(request.data?.jobId ?? sol.activeAnaliseJobId ?? "").trim();
+        if (!jobId)
+            return { released: false };
+        const jobRef = solicitacaoRef.collection("analiseJobs").doc(jobId);
+        const jobSnap = await jobRef.get();
+        const activeStates = new Set([
+            "uploaded",
+            "queued",
+            "extracting",
+            "analyzing",
+            "generating_report",
+            "retry_waiting",
+            "continuation_waiting",
+        ]);
+        if (!jobSnap.exists) {
+            if (sol.activeAnaliseJobId === jobId) {
+                await solicitacaoRef.set({
+                    activeAnaliseJobId: null,
+                    analiseJobStatus: "stale",
+                    analiseJobProgress: 0,
+                    analiseErroCodigo: "job_missing",
+                    analiseErroMensagem: "A execução anterior não foi encontrada e foi encerrada.",
+                    updatedAt: firestore_1.FieldValue.serverTimestamp(),
+                }, { merge: true });
+                return { released: true };
+            }
+            return { released: false };
+        }
+        const job = jobSnap.data();
+        const state = String(job.state ?? "");
+        const heartbeatAt = job.heartbeatAt?.toMillis?.() ?? job.updatedAt?.toMillis?.() ?? 0;
+        const deadlineAt = job.deadlineAt?.toMillis?.() ?? 0;
+        const staleByPolicy = (0, analysisPolicy_1.isJobStale)(state, heartbeatAt) || (deadlineAt > 0 && deadlineAt <= Date.now());
+        const force = request.data?.force === true;
+        if (!staleByPolicy && !force)
+            return { released: false };
+        if (!activeStates.has(state) && !force)
+            return { released: false };
+        await (0, analysisJobFinalizers_1.finalizeAnalysisJob)({
+            jobRef,
+            solicitacaoRef,
+            jobId,
+            state: staleByPolicy ? "stale" : "cancelled",
+            progress: 0,
+            error: {
+                code: force && !staleByPolicy ? "job_cancelled" : "job_stale",
+                message: force && !staleByPolicy
+                    ? "A análise em andamento foi cancelada para permitir uma nova tentativa."
+                    : "A análise foi interrompida por falta de atualização dentro do prazo.",
+            },
+        });
+        return { released: true };
+    }
+    throw new https_1.HttpsError("invalid-argument", "action inválida. Use remove, reorder, repair ou releaseStale.");
 });
 exports.processAnaliseJob = (0, firestore_2.onDocumentCreated)({
     document: `${COLLECTION}/{solicitacaoId}/analiseJobs/{jobId}`,

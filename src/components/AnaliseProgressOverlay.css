@@ -289,6 +289,54 @@
   background: #f5f8fd;
 }
 
+.apo-stuck-panel {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #f0d4a8;
+  background: linear-gradient(180deg, #fff9f0 0%, #fff4e6 100%);
+  text-align: left;
+}
+
+.apo-stuck-title {
+  margin: 0 0 4px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #8a4b12;
+}
+
+.apo-stuck-text {
+  margin: 0 0 10px;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: #6b5638;
+}
+
+.apo-stop-analysis-btn {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 14px;
+  border: 1px solid #c9a0a0;
+  border-radius: 10px;
+  background: #fff;
+  color: #7a2e2e;
+  font-size: 0.84rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.apo-stop-analysis-btn:hover:not(:disabled) {
+  background: #fff5f5;
+  border-color: #b56b6b;
+}
+
+.apo-stop-analysis-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 .apo-failed-actions {
   display: flex;
   gap: 8px;

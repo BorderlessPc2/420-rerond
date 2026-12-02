@@ -17,6 +17,7 @@ import GestaoContratoDetalhe, { GestaoVisaoGeral } from './views/GestaoContratoD
 import { GestaoProtocolos, GestaoProtocoloDetalhe } from './views/GestaoProtocolos'
 import GestaoPontos from './views/GestaoPontos'
 import GestaoPlanejamento from './views/GestaoPlanejamento'
+import GestaoCronograma from './views/GestaoCronograma'
 import GestaoMapa from './views/GestaoMapa'
 import ConfiguracoesModulares from './views/ConfiguracoesModulares'
 import EnsinarIA from './views/EnsinarIA'
@@ -53,6 +54,7 @@ function App() {
               <Route path="protocolos/:protocoloId" element={<GestaoProtocoloDetalhe />} />
               <Route path="pontos" element={<GestaoPontos />} />
               <Route path="planejamento" element={<GestaoPlanejamento />} />
+              <Route path="cronograma" element={<GestaoCronograma />} />
               <Route path="mapa" element={<GestaoMapa />} />
             </Route>
             <Route path="configuracoes" element={<ConfiguracoesModulares />} />

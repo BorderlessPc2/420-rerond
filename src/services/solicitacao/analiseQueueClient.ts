@@ -70,3 +70,20 @@ export async function repararFilaAnalise(): Promise<void> {
   const callable = httpsCallable(functions, 'gerenciarFilaAnalise', { timeout: 30000 })
   await callable({ action: 'repair' })
 }
+
+/** Encerra job ativo (travado ou cancelado pelo usuário). Não inicia nova análise. */
+export async function liberarAnaliseTravada(
+  solicitacaoId: string,
+  jobId?: string,
+  options?: { force?: boolean },
+): Promise<{ released: boolean }> {
+  const callable = httpsCallable(functions, 'gerenciarFilaAnalise', { timeout: 30000 })
+  const response = await callable({
+    action: 'releaseStale',
+    solicitacaoId,
+    ...(jobId ? { jobId } : {}),
+    ...(options?.force ? { force: true } : {}),
+  })
+  const data = response.data as { released?: boolean } | undefined
+  return { released: Boolean(data?.released) }
+}

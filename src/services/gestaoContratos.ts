@@ -380,6 +380,10 @@ export const listMovimentos = async (contratoId: string, protocoloId: string) =>
     .filter((item) => item.contratoId === contratoId)
     .sort((a, b) => a.em.localeCompare(b.em) || a.id.localeCompare(b.id))
 }
+export const listMovimentosContrato = async (contratoId: string) => {
+  const snap = await getDocs(query(collection(db, 'gestaoMovimentos'), where('contratoId', '==', contratoId)))
+  return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as Movimento & { contratoId: string; protocoloId: string })
+}
 export const atualizarMovimento = async (
   contratoId: string,
   protocoloId: string,

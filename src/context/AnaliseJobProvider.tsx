@@ -19,7 +19,8 @@ import {
 import { humanizeAnaliseErrorMessage } from '../utils/analiseErrorMessage'
 import { isActiveJobState, type AnaliseJob } from '../models/AnaliseJob'
 import { useAuth } from '../auth/AuthProvider'
-import { repararFilaAnalise } from '../services/solicitacao/analiseQueueClient'
+import { liberarAnaliseTravada, repararFilaAnalise } from '../services/solicitacao/analiseQueueClient'
+import { isAnaliseJobStale } from '../utils/analiseJobStale'
 
 type SolicitacaoOverlayMeta = {
   titulo?: string
@@ -139,8 +140,11 @@ export default function AnaliseJobProvider() {
   const onJobCompletedRef = useRef<((solicitacaoId: string) => void | Promise<void>) | null>(null)
   const onJobUpdateRef = useRef<((solicitacaoId: string, job: AnaliseJob) => void) | null>(null)
   const syncedOnMountRef = useRef(false)
+  const releaseAttemptRef = useRef<string | null>(null)
+  const paradaPeloUsuarioRef = useRef(false)
   const [fila, setFila] = useState<AnaliseFilaState>({ running: null, items: [] })
   const [filaBusy, setFilaBusy] = useState(false)
+  const [parandoAnalise, setParandoAnalise] = useState(false)
   const filaRunningRef = useRef<string | null>(null)
   const filaRef = useRef<AnaliseFilaState>({ running: null, items: [] })
   const repairAttemptedRef = useRef<string | null>(null)
@@ -156,7 +160,29 @@ export default function AnaliseJobProvider() {
     setOverlayMinimizado(false)
     setChipIndicadorOculto(false)
     trackingRef.current = { solicitacaoId: null, jobId: null }
+    releaseAttemptRef.current = null
   }, [])
+
+  const pararAnaliseEmAndamento = useCallback(() => {
+    if (!analisandoId || !activeJobId || parandoAnalise) return
+    paradaPeloUsuarioRef.current = true
+    setParandoAnalise(true)
+    void liberarAnaliseTravada(analisandoId, activeJobId, { force: true })
+      .then(({ released }) => {
+        if (released) {
+          dismissOverlay()
+        } else {
+          paradaPeloUsuarioRef.current = false
+          setJobError('Não foi possível encerrar esta análise. Tente novamente em instantes.')
+        }
+      })
+      .catch((error) => {
+        console.error('Erro ao parar análise:', error)
+        paradaPeloUsuarioRef.current = false
+        setJobError('Não foi possível encerrar esta análise. Tente novamente em instantes.')
+      })
+      .finally(() => setParandoAnalise(false))
+  }, [activeJobId, analisandoId, dismissOverlay, parandoAnalise])
 
   const beginJob = useCallback((
     solicitacaoId: string,
@@ -376,6 +402,25 @@ export default function AnaliseJobProvider() {
       analisandoId,
       activeJobId,
       async (job) => {
+        if (
+          isAnaliseJobStale(job)
+          && job.state !== 'completed'
+          && job.state !== 'failed'
+          && job.state !== 'blocked'
+          && job.state !== 'stale'
+          && job.state !== 'cancelled'
+        ) {
+          const key = `${analisandoId}:${activeJobId}`
+          if (releaseAttemptRef.current !== key) {
+            releaseAttemptRef.current = key
+            try {
+              await liberarAnaliseTravada(analisandoId, activeJobId)
+            } catch (error) {
+              console.error('Erro ao liberar análise travada:', error)
+              releaseAttemptRef.current = null
+            }
+          }
+        }
         setActiveJob(job)
         onJobUpdateRef.current?.(analisandoId, job)
         setMeta((prev) => ({
@@ -384,6 +429,12 @@ export default function AnaliseJobProvider() {
           analiseJobProgress: job.progress,
           analiseRetryBlockedUntil: job.retryBlockedUntil ?? prev.analiseRetryBlockedUntil ?? null,
         }))
+        if (job.state === 'cancelled' && paradaPeloUsuarioRef.current) {
+          paradaPeloUsuarioRef.current = false
+          dismissOverlay()
+          return
+        }
+
         setJobError(
           job.state === 'failed' || job.state === 'blocked' || job.state === 'stale'
             ? humanizeAnaliseErrorMessage(job.error?.message ?? 'Falha na análise.')
@@ -510,6 +561,21 @@ export default function AnaliseJobProvider() {
         errorMessage={jobError}
         onDismiss={isFailed ? dismissOverlay : undefined}
         onRetry={isFailed ? retryFailedAnalysis : undefined}
+        onStopStuck={
+          overlayActive
+          && !isFailed
+          && jobState !== 'cancelled'
+          && (jobState === 'uploaded'
+            || jobState === 'queued'
+            || jobState === 'extracting'
+            || jobState === 'analyzing'
+            || jobState === 'generating_report'
+            || jobState === 'retry_waiting'
+            || jobState === 'continuation_waiting')
+            ? pararAnaliseEmAndamento
+            : undefined
+        }
+        stoppingStuck={parandoAnalise}
         retryCooldownSeconds={retryCooldownSeconds}
         minimized={overlayMinimizado}
         uiHidden={overlayOculto && !chipIndicadorOculto}

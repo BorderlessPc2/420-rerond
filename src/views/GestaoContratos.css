@@ -686,3 +686,36 @@
   .gestao-dash-pref-status-item,
   .gestao-dash-pref-split-row { grid-template-columns: 1fr; }
 }
+
+.gestao-cronograma-resumo { margin-block: 0 18px; font-size: .92rem; max-width: none; }
+.gestao-cronograma-nav { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.gestao-cronograma-strip { margin-block: 0 24px; padding: 14px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); }
+.gestao-cronograma-dias { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.gestao-cronograma-dia { display: grid; gap: 8px; min-inline-size: 0; padding: 8px; border-radius: var(--radius-sm); background: var(--color-primary-50); }
+.gestao-cronograma-dia ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: .82rem; }
+.gestao-cronograma-dia a { text-decoration: none; font-weight: 600; }
+.gestao-cronograma-vazio { color: var(--color-text-soft); }
+.gestao-cronograma-fds { display: flex; flex-wrap: wrap; gap: 10px; margin-block-start: 12px; padding-block-start: 12px; border-block-start: 1px dashed var(--color-border); font-size: .85rem; }
+.gestao-cronograma-fila { margin: 0; padding: 0; list-style: none; border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; background: var(--color-surface); }
+.gestao-cronograma-fila > li { display: grid; grid-template-columns: auto minmax(140px, 1.2fr) minmax(120px, .9fr) minmax(160px, 1fr) auto; gap: 14px; align-items: start; padding: 16px 18px; border-block-start: 1px solid var(--color-border); }
+.gestao-cronograma-fila > li:first-child { border-block-start: none; }
+.gestao-cronograma-ordem { display: grid; gap: 6px; justify-items: center; font-weight: 700; color: var(--color-primary-800); }
+.gestao-cronograma-ordem-btns { display: flex; gap: 4px; }
+.gestao-cronograma-ordem-btns button { min-block-size: 34px; padding: 4px 8px; font-size: .85rem; }
+.gestao-cronograma-main { display: grid; gap: 4px; min-inline-size: 0; }
+.gestao-cronograma-main strong { color: var(--color-text); }
+.gestao-cronograma-main small { font-size: .82rem; color: var(--color-text-soft); }
+.gestao-cronograma-alerta { margin: 0; font-size: .8rem; font-weight: 600; color: var(--color-danger); }
+.gestao-cronograma-previsto { display: grid; gap: 8px; align-content: start; }
+.gestao-cronograma-previsto label { display: grid; gap: 4px; font-size: .85rem; }
+.gestao-cronograma-marcos { display: grid; gap: 6px; font-size: .82rem; min-inline-size: 0; }
+.gestao-cronograma-marco-sugerido { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 8px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--color-primary-50) 80%, white); }
+.gestao-cronograma-marco-ok { margin: 0; color: var(--color-text); }
+.gestao-cronograma-marco-form { display: grid; gap: 8px; margin-block-start: 6px; }
+.gestao-cronograma-marco-form-actions { display: flex; gap: 10px; align-items: center; }
+.gestao-cronograma-pontos { align-self: center; font-size: .85rem; color: var(--color-text-soft); white-space: nowrap; }
+@media (max-width: 960px) {
+  .gestao-cronograma-dias { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gestao-cronograma-fila > li { grid-template-columns: 1fr; }
+  .gestao-cronograma-ordem { grid-auto-flow: column; align-items: center; justify-content: start; }
+}

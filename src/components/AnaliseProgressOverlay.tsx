@@ -43,6 +43,9 @@ export type AnaliseProgressOverlayProps = {
   onShow?: () => void
   /** Remove o chip flutuante da tela (análise continua). */
   onDismissChip?: () => void
+  /** Encerra a execução em andamento (não inicia nova análise). */
+  onStopStuck?: () => void
+  stoppingStuck?: boolean
   /** Fila aguardando — exibida no mesmo modal de progresso. */
   fila?: AnaliseFilaState
   filaBusy?: boolean
@@ -142,6 +145,8 @@ export default function AnaliseProgressOverlay({
   onHide,
   onShow,
   onDismissChip,
+  onStopStuck,
+  stoppingStuck = false,
   fila,
   filaBusy = false,
   onQueueRemove,
@@ -153,7 +158,8 @@ export default function AnaliseProgressOverlay({
   const [simulatedPercent, setSimulatedPercent] = useState(0)
   const [simulatedStageIndex, setSimulatedStageIndex] = useState(0)
   const usesRealJob = Boolean(jobState)
-  const isFailed = jobState === 'failed' || jobState === 'blocked' || jobState === 'stale'
+  const isFailed =
+    jobState === 'failed' || jobState === 'blocked' || jobState === 'stale' || jobState === 'cancelled'
 
   const concessionariaLabel = useMemo(() => {
     if (nomeConcessionaria?.trim()) return nomeConcessionaria.trim()
@@ -463,6 +469,23 @@ export default function AnaliseProgressOverlay({
             )
           })}
         </ol>
+        )}
+
+        {onStopStuck && !queueOnly && !isFailed && (
+          <section className="apo-stuck-panel" aria-label="Encerrar análise em andamento">
+            <p className="apo-stuck-title">Análise travada ou sem progresso?</p>
+            <p className="apo-stuck-text">
+              Você pode encerrar esta execução. Isso não inicia outra análise automaticamente — quando quiser, gere o relatório de novo na própria solicitação.
+            </p>
+            <button
+              type="button"
+              className="apo-stop-analysis-btn"
+              onClick={onStopStuck}
+              disabled={stoppingStuck}
+            >
+              {stoppingStuck ? 'Encerrando…' : 'Parar esta análise'}
+            </button>
+          </section>
         )}
 
         <p className="apo-hint">
