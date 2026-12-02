@@ -15,7 +15,87 @@ service cloud.firestore {
     }
 
     function validStage(value) {
-      return value in ['planejamento', 'elaboracao', 'fase_1', 'fase_2', 'homologacao', 'concluido'];
+      return value in [
+        'planejamento',
+        'elaboracao',
+        'analise_tecnica',
+        'correcao_interna',
+        'protocolo_concessionaria',
+        'aguardando_concessionaria',
+        'analise_devolutiva',
+        'fase_1_correcao',
+        'fase_1',
+        'aprovacao_fase_1',
+        'ordem_prioridade',
+        'reorganizacao_cronograma',
+        'fase_2_envio',
+        'fase_2',
+        'fase_2_correcao',
+        'fase_2_aprovada',
+        'antt_encaminhamento',
+        'homologacao',
+        'cpeu',
+        'execucao',
+        'fiscalizacao',
+        'as_built',
+        'concluido',
+      ];
+    }
+
+    function optionalRodada(data) {
+      return !('rodada' in data) || (data.rodada is int && data.rodada >= 1 && data.rodada <= 500);
+    }
+
+    function validMovimentoLink(link) {
+      return link is map
+        && link.keys().hasOnly(['url', 'rotulo'])
+        && link.url is string
+        && link.url.size() > 0
+        && link.url.size() <= 2048
+        && link.url.matches('^https?://[^\\s]+$')
+        && optionalText(link, 'rotulo', 120);
+    }
+
+    function validMovimentoLinks(links) {
+      return links == null
+        || (links is list && links.size() <= 20);
+    }
+
+    function validMarcoTipo(tipo) {
+      return tipo in [
+        'entrega_elaboracao',
+        'protocolo_concessionaria',
+        'cobrar_concessionaria',
+        'analise_devolutiva',
+        'prioridade_pax',
+        'reorganizar',
+        'outro',
+      ];
+    }
+
+    function validCronogramaMarco(data) {
+      return data.keys().hasAll(['contratoId', 'protocoloId', 'tipo', 'data', 'origem'])
+        && data.keys().hasOnly([
+          'contratoId', 'protocoloId', 'tipo', 'data', 'titulo', 'origem',
+          'etapaRef', 'semanaInicio', 'criadoEm', 'atualizadoEm',
+        ])
+        && shortText(data.contratoId, 128)
+        && shortText(data.protocoloId, 128)
+        && validMarcoTipo(data.tipo)
+        && optionalDate(data, 'data') && data.data != ''
+        && data.origem in ['sugerido', 'confirmado', 'manual']
+        && optionalText(data, 'titulo', 160)
+        && optionalDate(data, 'semanaInicio')
+        && (!('etapaRef' in data) || validStage(data.etapaRef));
+    }
+
+    function validCronogramaSemana(data) {
+      return data.keys().hasAll(['semanaInicio', 'protocoloIds'])
+        && data.keys().hasOnly(['semanaInicio', 'protocoloIds', 'atualizadoEm'])
+        && optionalDate(data, 'semanaInicio')
+        && data.semanaInicio != ''
+        && data.protocoloIds is list
+        && data.protocoloIds.size() <= 500;
     }
 
     function validStatus(value) {
@@ -54,7 +134,11 @@ service cloud.firestore {
 
     function validProtocolo(data) {
       return data.keys().hasAll(['contratoId', 'titulo', 'concessionaria', 'rodovia', 'etapa', 'status', 'createdAt'])
-        && data.keys().hasOnly(['contratoId', 'titulo', 'concessionaria', 'rodovia', 'numero', 'processoAnaliseId', 'previsao', 'realizadoEm', 'etapa', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'contratoId', 'titulo', 'concessionaria', 'rodovia', 'numero', 'processoAnaliseId',
+          'previsao', 'realizadoEm', 'etapa', 'status', 'rodada', 'createdAt',
+        ])
+        && optionalRodada(data)
         && shortText(data.contratoId, 128) && shortText(data.titulo, 200)
         && shortText(data.concessionaria, 160) && shortText(data.rodovia, 80)
         && optionalText(data, 'numero', 100) && optionalText(data, 'processoAnaliseId', 128)
@@ -98,7 +182,10 @@ service cloud.firestore {
 
     function validMovimento(data, movimentoId) {
       return data.keys().hasAll(['contratoId', 'protocoloId', 'tipo', 'observacao', 'em', 'etapa', 'status', 'autor', 'anexos'])
-        && data.keys().hasOnly(['contratoId', 'protocoloId', 'tipo', 'observacao', 'em', 'etapa', 'status', 'autor', 'anexos'])
+        && data.keys().hasOnly([
+          'contratoId', 'protocoloId', 'tipo', 'observacao', 'em', 'etapa', 'status',
+          'autor', 'anexos', 'links', 'rodada', 'createdAt',
+        ])
         && shortText(data.contratoId, 128) && shortText(data.protocoloId, 128)
         && shortText(data.tipo, 120) && data.observacao is string && data.observacao.size() <= 5000
         && optionalDate(data, 'em') && data.em != ''
@@ -107,7 +194,9 @@ service cloud.firestore {
         && (data.autor == request.auth.uid
           || (request.auth.token.email != null && data.autor == request.auth.token.email))
         && data.anexos is list && data.anexos.size() <= 10
-        && data.anexos.hasOnly(data.anexos);
+        && validMovimentoLinks(data.links)
+        && optionalRodada(data)
+        && (!('createdAt' in data) || data.createdAt is timestamp);
     }
 
     match /solicitacoes/{solicitacaoId} {
@@ -146,17 +235,25 @@ service cloud.firestore {
       allow create: if request.auth != null && validContrato(request.resource.data)
         && request.resource.data.createdAt == request.time;
       allow update: if request.auth != null && validContrato(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'clienteId', 'numero', 'objeto', 'vigenciaInicio', 'vigenciaFim', 'situacao', 'observacoes'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'nome', 'clienteId', 'numero', 'objeto', 'vigenciaInicio', 'vigenciaFim',
+          'situacao', 'observacoes', 'dashboardConfig', 'statusPersonalizados',
+        ])
         && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if request.auth != null;
 
       match /cronogramaSemanas/{semanaId} {
-        allow read, write: if request.auth != null;
+        allow read: if request.auth != null;
+        allow create, update: if request.auth != null && validCronogramaSemana(request.resource.data);
+        allow delete: if request.auth != null;
       }
     }
 
     match /gestaoCronogramaMarcos/{marcoId} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && validCronogramaMarco(request.resource.data);
+      allow update: if request.auth != null && validCronogramaMarco(request.resource.data);
+      allow delete: if request.auth != null;
     }
 
     match /gestaoProtocolos/{protocoloId} {
@@ -165,7 +262,10 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && exists(/databases/$(database)/documents/gestaoContratos/$(request.resource.data.contratoId));
       allow update: if request.auth != null && validProtocolo(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['titulo', 'concessionaria', 'rodovia', 'numero', 'etapa', 'status', 'previsao', 'realizadoEm'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'titulo', 'concessionaria', 'rodovia', 'numero', 'etapa', 'status',
+          'previsao', 'realizadoEm', 'rodada',
+        ])
         && request.resource.data.contratoId == resource.data.contratoId;
       allow delete: if request.auth != null;
     }
@@ -199,14 +299,10 @@ service cloud.firestore {
       allow update: if request.auth != null && validMovimento(request.resource.data, movimentoId)
         && resource.data.contratoId == request.resource.data.contratoId
         && resource.data.protocoloId == request.resource.data.protocoloId
-        && resource.data.etapa == request.resource.data.etapa
-        && resource.data.status == request.resource.data.status
         && resource.data.autor == request.resource.data.autor
-        && (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['anexos'])
-          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tipo', 'observacao', 'em'])
-          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tipo', 'observacao', 'em', 'anexos'])
-        );
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'tipo', 'observacao', 'em', 'anexos', 'links', 'etapa', 'status', 'rodada',
+        ]);
       allow delete: if request.auth != null;
     }
 
