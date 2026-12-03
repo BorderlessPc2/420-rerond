@@ -2,7 +2,7 @@
 
 **Data:** 03/12/2026  
 **Projeto:** 420-rerond  
-**Branch:** `main`  
+**Branch:** `main` (commit `3328160`, push OK)  
 **Aplicação:** https://rerond-c747b.web.app  
 **Firebase project:** `rerond-c747b`  
 **Referências:** spec `docs/superpowers/specs/2026-12-02-cronograma-semanal.md`; relatório MVP `docs/RELATORIO-IMPLEMENTACAO-2026-12-02.md`
