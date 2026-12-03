@@ -45,6 +45,22 @@ Entrega da **Camada B — cronograma semanal** no detalhe do contrato (fila PAX 
 - `gestaoCronograma.test.ts` — semana, merge de fila, grade por dia.
 - `gestaoCronogramaMarcos.test.ts` — sugestão e deduplicação após confirmar.
 
+### Robustez v1.1
+
+Detalhamento completo no relatório **`docs/RELATORIO-IMPLEMENTACAO-2026-12-03.md`**. Resumo:
+
+Melhorias de uso contínuo na aba Cronograma, sem mudar o contrato de dados da spec MVP:
+
+| Área | Mudança |
+|------|---------|
+| URL | Query `?semana=YYYY-MM-DD` (segunda da semana) para compartilhar/bookmark. |
+| Tempo real | `onSnapshot` na fila (`cronogramaSemanas`) e nos marcos (`gestaoCronogramaMarcos`). |
+| Fila | Toggle “Mostrar concluídos nesta semana”; copiar fila da semana anterior; ordenar por prazo sugerido; sanitização de IDs órfãos ao salvar; fila otimista com rollback. |
+| Grade seg–sex | Chips **Previsto** (`previsao`) e **Marco** (confirmado/manual) via `agendaSemanaPorDia`. |
+| Marcos | Confirmar sugestão com data editável; editar data / remover marco confirmado (`atualizarMarcoCronograma`, `excluirMarcoCronograma`). |
+| Alerta PAX | Sugestão `cobrar_concessionaria` também em `fase_1` (`gestaoAlertaConcessionaria` + marcos). |
+| UI/CSS | Toolbar, toggle, chips e linha de marco confirmado em `GestaoContratos.css`. |
+
 ## Análise IA — overlay travado
 
 Sintoma: job ativo no Firestore reabria o overlay “Analisando conformidade” em ~76% a cada visita.

@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { Protocolo } from './gestaoContratos'
 import {
+  agendaSemanaPorDia,
   diasDaSemana,
   estaNaSemana,
   fimSemana,
   inicioSemana,
+  inicioSemanaAnterior,
   mesclarFilaSemana,
   moverNaFila,
+  protocoloConcluidoNaSemana,
   protocolosPorDia,
+  sanitizarIdsFila,
 } from './gestaoCronograma'
 
 const proto = (partial: Partial<Protocolo> & Pick<Protocolo, 'id' | 'titulo'>): Protocolo => ({
@@ -51,6 +55,38 @@ describe('gestaoCronograma', () => {
   it('moverNaFila troca posição', () => {
     expect(moverNaFila(['a', 'b', 'c'], 'b', 'up')).toEqual(['b', 'a', 'c'])
     expect(moverNaFila(['a', 'b', 'c'], 'b', 'down')).toEqual(['a', 'c', 'b'])
+  })
+
+  it('inicioSemanaAnterior recua sete dias', () => {
+    expect(inicioSemanaAnterior('2026-12-01')).toBe('2026-11-24')
+  })
+
+  it('mesclarFilaSemana inclui concluídos na semana quando pedido', () => {
+    const protocolos = [
+      proto({ id: 'a', titulo: 'A' }),
+      proto({ id: 'b', titulo: 'B', status: 'concluido', etapa: 'concluido', realizadoEm: '2026-12-03' }),
+    ]
+    const ids = mesclarFilaSemana(protocolos, [], '2026-12-01', { incluirConcluidosNaSemana: true, semanaInicio: '2026-12-01' })
+    expect(ids).toEqual(['a', 'b'])
+    expect(protocoloConcluidoNaSemana(protocolos[1], '2026-12-01')).toBe(true)
+  })
+
+  it('sanitizarIdsFila remove ids inexistentes', () => {
+    const protocolos = [proto({ id: 'a', titulo: 'A' })]
+    expect(sanitizarIdsFila(['a', 'fantasma'], protocolos)).toEqual(['a'])
+  })
+
+  it('agendaSemanaPorDia mistura previsto e marco', () => {
+    const protocolos = [proto({ id: 'a', titulo: 'A', previsao: '2026-12-03' })]
+    const agenda = agendaSemanaPorDia(
+      protocolos,
+      ['a'],
+      '2026-12-01',
+      [{ id: 'm1', protocoloId: 'a', data: '2026-12-04', tipo: 'outro', titulo: 'Protocolar', origem: 'confirmado' }],
+    )
+    expect(agenda['2026-12-03']).toHaveLength(1)
+    expect(agenda['2026-12-04']).toHaveLength(1)
+    expect(agenda['2026-12-04'][0].tipo).toBe('marco')
   })
 
   it('protocolosPorDia agrupa por previsao na semana', () => {

@@ -11,6 +11,7 @@ import { mesclarDashboardConfig, rotuloEtapaDashboard, rotuloStatusDashboard } f
 import { listarStatusContrato } from '../services/gestaoStatusCatalogo'
 import SelectDropdown from '../components/ui/selectDropdown'
 import GestaoLoadingSkeleton from '../components/gestao/GestaoLoadingSkeleton'
+import InputDataGestao from '../components/gestao/InputDataGestao'
 import MapaLeaflet from '../components/gestao/MapaLeaflet'
 import { classificarPrazo, resumirPrioridades, situacaoOperacional } from '../utils/gestaoPrioridades'
 import { nomeGestao } from './gestaoUi'
@@ -159,8 +160,8 @@ export default function GestaoContratoDetalhe() {
         <fieldset className="gestao-overview-period">
           <legend>Prazo e busca</legend>
           <div className="gestao-overview-fields">
-            <label htmlFor="gestao-dashboard-inicio">Previsão de<input id="gestao-dashboard-inicio" lang="pt-BR" type="date" value={inicio ?? ''} onChange={(event) => setDashboardParam('inicio', event.target.value)} /></label>
-            <label htmlFor="gestao-dashboard-fim">Previsão até<input id="gestao-dashboard-fim" lang="pt-BR" type="date" value={fim ?? ''} onChange={(event) => setDashboardParam('fim', event.target.value)} /></label>
+            <label htmlFor="gestao-dashboard-inicio">Previsão de<InputDataGestao id="gestao-dashboard-inicio" lang="pt-BR" value={inicio ?? ''} onChange={(iso) => setDashboardParam('inicio', iso)} /></label>
+            <label htmlFor="gestao-dashboard-fim">Previsão até<InputDataGestao id="gestao-dashboard-fim" lang="pt-BR" value={fim ?? ''} onChange={(iso) => setDashboardParam('fim', iso)} /></label>
             <label className="gestao-overview-search" htmlFor="gestao-dashboard-busca">Busca<input id="gestao-dashboard-busca" type="search" placeholder="Título, código ou rodovia" value={buscaDraft} onChange={(event) => setBuscaDraft(event.target.value)} /></label>
           </div>
         </fieldset>

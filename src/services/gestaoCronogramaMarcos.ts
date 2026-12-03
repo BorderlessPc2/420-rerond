@@ -1,6 +1,7 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   getDocs,
   query,
   serverTimestamp,
@@ -88,7 +89,12 @@ export function sugerirMarcosPendentes(
   )
   const sugestoes: MarcoSugerido[] = []
 
-  if (deveCobrarConcessionaria(protocolo, movimentos, hoje) && !tiposConfirmados.has('cobrar_concessionaria')) {
+  const etapaEspera = protocolo.etapa === 'aguardando_concessionaria' || protocolo.etapa === 'fase_1'
+  if (
+    etapaEspera
+    && deveCobrarConcessionaria(protocolo, movimentos, hoje)
+    && !tiposConfirmados.has('cobrar_concessionaria')
+  ) {
     sugestoes.push({
       tipo: 'cobrar_concessionaria',
       data: hoje,
@@ -176,4 +182,19 @@ export async function criarMarcoManual(
     atualizadoEm: serverTimestamp(),
   })
   return ref.id
+}
+
+export async function atualizarMarcoCronograma(
+  marcoId: string,
+  patch: { data?: string; titulo?: string },
+): Promise<void> {
+  if (patch.data && !Number.isFinite(Date.parse(patch.data))) throw new Error('Informe uma data válida.')
+  const payload: Record<string, unknown> = { atualizadoEm: serverTimestamp() }
+  if (patch.data) payload.data = patch.data
+  if (patch.titulo !== undefined) payload.titulo = patch.titulo.trim()
+  await updateDoc(doc(db, 'gestaoCronogramaMarcos', marcoId), payload)
+}
+
+export async function excluirMarcoCronograma(marcoId: string): Promise<void> {
+  await deleteDoc(doc(db, 'gestaoCronogramaMarcos', marcoId))
 }

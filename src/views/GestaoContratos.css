@@ -687,6 +687,9 @@
   .gestao-dash-pref-split-row { grid-template-columns: 1fr; }
 }
 
+.gestao-cronograma-toolbar { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-block: 0 14px; }
+.gestao-cronograma-toggle { display: inline-flex; gap: 8px; align-items: center; font-size: .88rem; color: var(--color-text); cursor: pointer; }
+.gestao-cronograma-toggle input { width: auto; min-block-size: auto; margin: 0; }
 .gestao-cronograma-resumo { margin-block: 0 18px; font-size: .92rem; max-width: none; }
 .gestao-cronograma-nav { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .gestao-cronograma-strip { margin-block: 0 24px; padding: 14px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); }
@@ -694,6 +697,9 @@
 .gestao-cronograma-dia { display: grid; gap: 8px; min-inline-size: 0; padding: 8px; border-radius: var(--radius-sm); background: var(--color-primary-50); }
 .gestao-cronograma-dia ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: .82rem; }
 .gestao-cronograma-dia a { text-decoration: none; font-weight: 600; }
+.gestao-cronograma-chip-previsto small,
+.gestao-cronograma-chip-marco small { display: block; color: var(--color-text-soft); font-size: .7rem; font-weight: 500; }
+.gestao-cronograma-chip-marco { border-inline-start: 3px solid var(--color-primary-600); padding-inline-start: 6px; }
 .gestao-cronograma-vazio { color: var(--color-text-soft); }
 .gestao-cronograma-fds { display: flex; flex-wrap: wrap; gap: 10px; margin-block-start: 12px; padding-block-start: 12px; border-block-start: 1px dashed var(--color-border); font-size: .85rem; }
 .gestao-cronograma-fila { margin: 0; padding: 0; list-style: none; border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; background: var(--color-surface); }
@@ -711,6 +717,9 @@
 .gestao-cronograma-marcos { display: grid; gap: 6px; font-size: .82rem; min-inline-size: 0; }
 .gestao-cronograma-marco-sugerido { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 8px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--color-primary-50) 80%, white); }
 .gestao-cronograma-marco-ok { margin: 0; color: var(--color-text); }
+.gestao-cronograma-marco-ok-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .82rem; }
+.gestao-input-data { max-width: 10.5rem; min-block-size: 36px; font-variant-numeric: tabular-nums; }
+.gestao-cronograma-marco-ok-row .gestao-input-data { padding: 4px 8px; }
 .gestao-cronograma-marco-form { display: grid; gap: 8px; margin-block-start: 6px; }
 .gestao-cronograma-marco-form-actions { display: flex; gap: 10px; align-items: center; }
 .gestao-cronograma-pontos { align-self: center; font-size: .85rem; color: var(--color-text-soft); white-space: nowrap; }

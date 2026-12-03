@@ -21,13 +21,15 @@ export function dataEntradaEtapa(
   return entrada
 }
 
+const ETAPAS_ESPERA_CONCESSIONARIA: Etapa[] = ['aguardando_concessionaria', 'fase_1']
+
 export function deveCobrarConcessionaria(
   protocolo: { etapa: Etapa },
   movimentos: MovimentoComId[],
   hoje = new Date().toISOString().slice(0, 10),
 ): boolean {
-  if (protocolo.etapa !== 'aguardando_concessionaria') return false
-  const entrada = dataEntradaEtapa(movimentos, 'aguardando_concessionaria')
+  if (!ETAPAS_ESPERA_CONCESSIONARIA.includes(protocolo.etapa)) return false
+  const entrada = dataEntradaEtapa(movimentos, protocolo.etapa)
   if (!entrada) return false
   const limite = somarDiasUteis(entrada, 30)
   return hoje >= limite

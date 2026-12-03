@@ -20,6 +20,13 @@ describe('gestaoCronogramaMarcos', () => {
     expect(sugestoes.some((s) => s.tipo === 'entrega_elaboracao')).toBe(true)
   })
 
+  it('sugere cobrar_concessionaria em fase_1 após 30 dias úteis', () => {
+    const pFase1: Protocolo = { ...protocolo, etapa: 'fase_1', status: 'em_andamento' }
+    const movimentos: MovimentoComId[] = [{ id: 'm1', em: '2026-09-01', etapa: 'fase_1' }]
+    const sugestoes = sugerirMarcosPendentes(pFase1, [], movimentos, '2026-12-01')
+    expect(sugestoes.some((s) => s.tipo === 'cobrar_concessionaria')).toBe(true)
+  })
+
   it('não sugere tipo já confirmado', () => {
     const movimentos: MovimentoComId[] = []
     const sugestoes = sugerirMarcosPendentes(

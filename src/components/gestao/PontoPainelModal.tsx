@@ -10,6 +10,7 @@ import {
 } from '../../services/gestaoContratos'
 import type { PontoInput } from '../../services/gestaoValidacao'
 import ModalGestao from './ModalGestao'
+import InputDataGestao from './InputDataGestao'
 import { getPontoDetailSummary, getPontoStatusOptions } from '../../views/gestaoMapaHelpers'
 import { nomeGestao } from '../../views/gestaoUi'
 import GestaoEtapaStepper from './GestaoEtapaStepper'
@@ -333,11 +334,11 @@ export default function PontoPainelModal({
           <form className="gestao-form gestao-form-grid" role="tabpanel" onSubmit={(event) => void savePlanejamento(event)}>
             <label>
               Previsto
-              <input name="previsao" type="date" value={previsao} onChange={(e) => setPrevisao(e.target.value)} />
+              <InputDataGestao value={previsao} onChange={setPrevisao} />
             </label>
             <label>
               Realizado
-              <input name="realizadoEm" type="date" value={realizadoEm} onChange={(e) => setRealizadoEm(e.target.value)} />
+              <InputDataGestao value={realizadoEm} onChange={setRealizadoEm} />
             </label>
             <div className="gestao-form-footer">
               <button type="button" className="gestao-button-secondary" onClick={onClose}>

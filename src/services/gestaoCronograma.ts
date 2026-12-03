@@ -72,11 +72,18 @@ export function compararOrdemDefault(a: Protocolo, b: Protocolo, hoje = new Date
   return a.titulo.localeCompare(b.titulo)
 }
 
+export function protocoloConcluidoNaSemana(p: Protocolo, semanaInicio: string): boolean {
+  if (!p.realizadoEm) return false
+  return estaNaSemana(p.realizadoEm, semanaInicio, fimSemana(semanaInicio))
+}
+
 export function mesclarFilaSemana(
   protocolos: Protocolo[],
   protocoloIdsSalvos: string[] | undefined,
   hoje = new Date().toISOString().slice(0, 10),
+  opcao: { incluirConcluidosNaSemana?: boolean; semanaInicio?: string } = {},
 ): string[] {
+  const semana = opcao.semanaInicio ?? inicioSemana(hoje)
   const ativos = protocolos.filter(protocoloAtivo)
   const porId = new Map(ativos.map((p) => [p.id, p]))
   const vistos = new Set<string>()
@@ -88,7 +95,24 @@ export function mesclarFilaSemana(
   }
   const restantes = ativos.filter((p) => !vistos.has(p.id)).sort((a, b) => compararOrdemDefault(a, b, hoje))
   restantes.forEach((p) => ordem.push(p.id))
+  if (opcao.incluirConcluidosNaSemana) {
+    protocolos
+      .filter((p) => !protocoloAtivo(p) && protocoloConcluidoNaSemana(p, semana))
+      .sort((a, b) => (a.realizadoEm ?? '').localeCompare(b.realizadoEm ?? '') || a.titulo.localeCompare(b.titulo))
+      .forEach((p) => {
+        if (!vistos.has(p.id)) ordem.push(p.id)
+      })
+  }
   return ordem
+}
+
+export function ordenacaoSugeridaFila(protocolos: Protocolo[], hoje = new Date().toISOString().slice(0, 10)): string[] {
+  return [...protocolos].filter(protocoloAtivo).sort((a, b) => compararOrdemDefault(a, b, hoje)).map((p) => p.id)
+}
+
+export function sanitizarIdsFila(protocoloIds: string[], protocolos: Protocolo[]): string[] {
+  const validos = new Set(protocolos.map((p) => p.id))
+  return protocoloIds.filter((id) => validos.has(id))
 }
 
 export type CronogramaSemanaDoc = {
@@ -105,17 +129,79 @@ export async function carregarFilaSemana(contratoId: string, semanaInicio: strin
   return { ...data, semanaInicio }
 }
 
-export async function salvarFilaSemana(contratoId: string, semanaInicio: string, protocoloIds: string[]): Promise<void> {
+export async function salvarFilaSemana(
+  contratoId: string,
+  semanaInicio: string,
+  protocoloIds: string[],
+  protocolos?: Protocolo[],
+): Promise<void> {
+  const ids = protocolos ? sanitizarIdsFila(protocoloIds, protocolos) : protocoloIds
   const ref = doc(db, 'gestaoContratos', contratoId, 'cronogramaSemanas', semanaInicio)
   await setDoc(
     ref,
     {
       semanaInicio,
-      protocoloIds,
+      protocoloIds: ids,
       atualizadoEm: serverTimestamp(),
     },
     { merge: true },
   )
+}
+
+export function inicioSemanaAnterior(semanaInicio: string): string {
+  const d = parseIso(semanaInicio)
+  d.setDate(d.getDate() - 7)
+  return isoDate(d)
+}
+
+export type EventoDiaCronograma =
+  | { tipo: 'previsao'; protocolo: Protocolo }
+  | { tipo: 'marco'; protocoloId: string; protocoloTitulo: string; titulo: string; marcoId: string }
+
+export function agendaSemanaPorDia(
+  protocolos: Protocolo[],
+  filaIds: string[],
+  semanaInicio: string,
+  marcos: Array<{ id: string; protocoloId: string; data: string; titulo?: string; tipo: string; origem: string }>,
+): Record<string, EventoDiaCronograma[]> {
+  const fim = fimSemana(semanaInicio)
+  const porId = new Map(protocolos.map((p) => [p.id, p]))
+  const bucket: Record<string, EventoDiaCronograma[]> = {}
+  diasDaSemana(semanaInicio).forEach((d) => {
+    bucket[d.iso] = []
+  })
+
+  const filaSet = new Set(filaIds)
+  filaIds.forEach((id) => {
+    const p = porId.get(id)
+    if (!p?.previsao || !estaNaSemana(p.previsao, semanaInicio, fim)) return
+    bucket[p.previsao]?.push({ tipo: 'previsao', protocolo: p })
+  })
+
+  marcos
+    .filter((m) => m.origem === 'confirmado' || m.origem === 'manual')
+    .filter((m) => estaNaSemana(m.data, semanaInicio, fim))
+    .filter((m) => filaSet.has(m.protocoloId))
+    .forEach((m) => {
+      const p = porId.get(m.protocoloId)
+      if (!p) return
+      bucket[m.data]?.push({
+        tipo: 'marco',
+        protocoloId: m.protocoloId,
+        protocoloTitulo: p.titulo,
+        titulo: m.titulo?.trim() || m.tipo,
+        marcoId: m.id,
+      })
+    })
+
+  Object.keys(bucket).forEach((iso) => {
+    bucket[iso].sort((a, b) => {
+      const ta = a.tipo === 'previsao' ? a.protocolo.titulo : a.protocoloTitulo
+      const tb = b.tipo === 'previsao' ? b.protocolo.titulo : b.protocoloTitulo
+      return ta.localeCompare(tb)
+    })
+  })
+  return bucket
 }
 
 export function moverNaFila(ids: string[], id: string, dir: 'up' | 'down'): string[] {

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useOutletContext, useParams } from 'react-router-dom'
+import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore'
+import { db } from '../lib/firebase'
 import {
   atualizarPlanejamento,
   listMovimentosContrato,
@@ -7,20 +9,23 @@ import {
   type Protocolo,
 } from '../services/gestaoContratos'
 import {
+  agendaSemanaPorDia,
   carregarFilaSemana,
   diasDaSemana,
   fimSemana,
   inicioSemana,
+  inicioSemanaAnterior,
   mesclarFilaSemana,
   moverNaFila,
-  protocolosPorDia,
+  ordenacaoSugeridaFila,
   resumoSemana,
   salvarFilaSemana,
 } from '../services/gestaoCronograma'
 import {
+  atualizarMarcoCronograma,
   confirmarMarco,
   criarMarcoManual,
-  listarMarcosContrato,
+  excluirMarcoCronograma,
   ROTULO_MARCO,
   sugerirMarcosPendentes,
   type CronogramaMarco,
@@ -31,26 +36,49 @@ import { classeBadgeStatus, rotuloStatusProtocolo } from '../services/gestaoStat
 import { deveCobrarConcessionaria } from '../services/gestaoAlertaConcessionaria'
 import type { Etapa } from '../services/gestaoFluxoGrafo'
 import GestaoLoadingSkeleton from '../components/gestao/GestaoLoadingSkeleton'
+import InputDataGestao from '../components/gestao/InputDataGestao'
 import type { GestaoContext } from './GestaoContratoDetalhe'
 import { formatarDataGestao } from './gestaoUi'
 import { classificarPrazo } from '../utils/gestaoPrioridades'
 import { gestaoSaveFeedback, type GestaoSaveState } from '../utils/gestaoSaveFeedback'
 
+const SEMANA_PARAM = 'semana'
+
 export default function GestaoCronograma() {
   const { contratoId = '' } = useParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { contrato, protocolos, pontos, loading, refresh } = useOutletContext<GestaoContext>()
   const hoje = useMemo(() => new Date().toISOString().slice(0, 10), [])
-  const [semanaInicio, setSemanaInicio] = useState(() => inicioSemana(hoje))
-  const [filaIds, setFilaIds] = useState<string[]>([])
+
+  const semanaFromUrl = searchParams.get(SEMANA_PARAM)
+  const [semanaInicio, setSemanaInicioState] = useState(() => {
+    if (semanaFromUrl && /^\d{4}-\d{2}-\d{2}$/.test(semanaFromUrl)) return inicioSemana(semanaFromUrl)
+    return inicioSemana(hoje)
+  })
+  const setSemanaInicio = useCallback(
+    (iso: string) => {
+      const normal = inicioSemana(iso)
+      setSemanaInicioState(normal)
+      const next = new URLSearchParams(searchParams)
+      next.set(SEMANA_PARAM, normal)
+      setSearchParams(next, { replace: true })
+    },
+    [searchParams, setSearchParams],
+  )
+
+  const [filaSalva, setFilaSalva] = useState<string[] | undefined>(undefined)
   const [filaCarregando, setFilaCarregando] = useState(true)
   const [salvandoFila, setSalvandoFila] = useState(false)
+  const [mostrarConcluidos, setMostrarConcluidos] = useState(false)
   const [marcos, setMarcos] = useState<CronogramaMarco[]>([])
   const [movimentosPorProtocolo, setMovimentosPorProtocolo] = useState<Record<string, (Movimento & { id: string })[]>>({})
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [previstoDraft, setPrevistoDraft] = useState<Record<string, string>>({})
   const [savingPrevisto, setSavingPrevisto] = useState('')
   const [saveStates, setSaveStates] = useState<Record<string, GestaoSaveState | undefined>>({})
   const [confirmandoMarco, setConfirmandoMarco] = useState('')
+  const [datasSugestao, setDatasSugestao] = useState<Record<string, string>>({})
 
   const dashboardConfig = useMemo(
     () => mesclarDashboardConfig(contrato?.dashboardConfig, contrato?.statusPersonalizados),
@@ -60,74 +88,90 @@ export default function GestaoCronograma() {
   const rotuloStatus = (status: string) => rotuloStatusProtocolo(status, contrato?.statusPersonalizados)
   const badgeStatus = (status: string) => classeBadgeStatus(status, contrato?.statusPersonalizados)
 
+  const filaIds = useMemo(
+    () =>
+      mesclarFilaSemana(protocolos, filaSalva, hoje, {
+        incluirConcluidosNaSemana: mostrarConcluidos,
+        semanaInicio,
+      }),
+    [protocolos, filaSalva, hoje, mostrarConcluidos, semanaInicio],
+  )
+
   const protocoloMap = useMemo(() => new Map(protocolos.map((p) => [p.id, p])), [protocolos])
   const filaProtocolos = useMemo(
     () => filaIds.map((id) => protocoloMap.get(id)).filter((p): p is Protocolo => Boolean(p)),
     [filaIds, protocoloMap],
   )
 
-  const carregarDadosAux = useCallback(async () => {
+  useEffect(() => {
+    if (!contratoId || loading) return
+    setFilaCarregando(true)
+    const ref = doc(db, 'gestaoContratos', contratoId, 'cronogramaSemanas', semanaInicio)
+    const unsub = onSnapshot(
+      ref,
+      (snap) => {
+        setFilaSalva(snap.exists() ? ((snap.data().protocoloIds as string[]) ?? []) : undefined)
+        setFilaCarregando(false)
+        setError('')
+      },
+      (err) => {
+        setError(err.message || 'Erro ao acompanhar fila da semana.')
+        setFilaCarregando(false)
+      },
+    )
+    return () => unsub()
+  }, [contratoId, semanaInicio, loading])
+
+  useEffect(() => {
+    if (!contratoId || loading) return
+    const q = query(collection(db, 'gestaoCronogramaMarcos'), where('contratoId', '==', contratoId))
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setMarcos(snap.docs.map((item) => ({ id: item.id, ...item.data() }) as CronogramaMarco))
+      },
+      (err) => setError(err.message || 'Erro ao acompanhar marcos.'),
+    )
+    return () => unsub()
+  }, [contratoId, loading])
+
+  const carregarMovimentos = useCallback(async () => {
     try {
-      const [marcosLista, movimentos] = await Promise.all([
-        listarMarcosContrato(contratoId),
-        listMovimentosContrato(contratoId),
-      ])
-      setMarcos(marcosLista)
-      const porProto: Record<string, typeof movimentos> = {}
+      const movimentos = await listMovimentosContrato(contratoId)
+      const porProto: Record<string, (Movimento & { id: string })[]> = {}
       movimentos.forEach((m) => {
         if (!porProto[m.protocoloId]) porProto[m.protocoloId] = []
         porProto[m.protocoloId].push(m)
       })
       setMovimentosPorProtocolo(porProto)
-      setError('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao carregar marcos.')
+      setError(err instanceof Error ? err.message : 'Erro ao carregar movimentações.')
     }
   }, [contratoId])
 
   useEffect(() => {
-    if (!contratoId || loading) return
-    let ativo = true
-    setFilaCarregando(true)
-    void (async () => {
-      try {
-        const docSemana = await carregarFilaSemana(contratoId, semanaInicio)
-        const merged = mesclarFilaSemana(protocolos, docSemana?.protocoloIds, hoje)
-        if (ativo) setFilaIds(merged)
-      } catch (err) {
-        if (ativo) setError(err instanceof Error ? err.message : 'Erro ao carregar fila da semana.')
-      } finally {
-        if (ativo) setFilaCarregando(false)
-      }
-    })()
-    return () => {
-      ativo = false
-    }
-  }, [contratoId, semanaInicio, protocolos, loading, hoje])
-
-  useEffect(() => {
     if (loading || !contratoId) return
-    void carregarDadosAux()
-  }, [carregarDadosAux, contratoId, loading])
+    void carregarMovimentos()
+  }, [carregarMovimentos, contratoId, loading, protocolos.length])
 
-  const porDia = useMemo(
-    () => protocolosPorDia(protocolos, filaIds, semanaInicio),
-    [protocolos, filaIds, semanaInicio],
+  const agenda = useMemo(
+    () => agendaSemanaPorDia(protocolos, filaIds, semanaInicio, marcos),
+    [protocolos, filaIds, semanaInicio, marcos],
   )
-  const resumo = useMemo(
-    () => resumoSemana(protocolos, semanaInicio, filaIds),
-    [protocolos, semanaInicio, filaIds],
-  )
+  const resumo = useMemo(() => resumoSemana(protocolos, semanaInicio, filaIds), [protocolos, semanaInicio, filaIds])
   const dias = useMemo(() => diasDaSemana(semanaInicio), [semanaInicio])
   const semanaFim = fimSemana(semanaInicio)
 
   const persistirFila = async (nova: string[]) => {
+    const anterior = filaSalva
+    setFilaSalva(nova)
     setSalvandoFila(true)
     try {
-      await salvarFilaSemana(contratoId, semanaInicio, nova)
-      setFilaIds(nova)
+      await salvarFilaSemana(contratoId, semanaInicio, nova, protocolos)
       setError('')
+      setNotice('Ordem da fila salva.')
     } catch (err) {
+      setFilaSalva(anterior)
       setError(err instanceof Error ? err.message : 'Erro ao salvar ordem da fila.')
     } finally {
       setSalvandoFila(false)
@@ -136,14 +180,37 @@ export default function GestaoCronograma() {
 
   const mover = (id: string, dir: 'up' | 'down') => {
     const next = moverNaFila(filaIds, id, dir)
-    if (next === filaIds) return
+    if (next.join() === filaIds.join()) return
     void persistirFila(next)
   }
 
   const shiftSemana = (delta: number) => {
     const d = new Date(`${semanaInicio}T12:00:00`)
     d.setDate(d.getDate() + delta * 7)
-    setSemanaInicio(inicioSemana(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`))
+    setSemanaInicio(isoDateFrom(d))
+  }
+
+  const copiarFilaSemanaAnterior = async () => {
+    const anterior = inicioSemanaAnterior(semanaInicio)
+    try {
+      const docAnterior = await carregarFilaSemana(contratoId, anterior)
+      if (!docAnterior?.protocoloIds?.length) {
+        setNotice(`Não há fila salva na semana de ${formatarDataGestao(anterior)}.`)
+        return
+      }
+      const merged = mesclarFilaSemana(protocolos, docAnterior.protocoloIds, hoje, {
+        incluirConcluidosNaSemana: mostrarConcluidos,
+        semanaInicio,
+      })
+      await persistirFila(merged)
+      setNotice(`Fila copiada da semana de ${formatarDataGestao(anterior)}.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao copiar fila.')
+    }
+  }
+
+  const ordenarPorPrazo = () => {
+    void persistirFila(ordenacaoSugeridaFila(protocolos, hoje))
   }
 
   const savePrevisto = async (protocolo: Protocolo) => {
@@ -164,16 +231,14 @@ export default function GestaoCronograma() {
 
   const marcosDoProtocolo = (protocoloId: string) => marcos.filter((m) => m.protocoloId === protocoloId)
 
-  const confirmarSugestao = async (protocoloId: string, tipo: MarcoTipo, data: string, etapaRef?: Etapa) => {
-    setConfirmandoMarco(`${protocoloId}-${tipo}`)
+  const chaveSugestao = (protocoloId: string, tipo: MarcoTipo) => `${protocoloId}:${tipo}`
+
+  const confirmarSugestao = async (protocoloId: string, tipo: MarcoTipo, dataPadrao: string, etapaRef?: Etapa) => {
+    const data = datasSugestao[chaveSugestao(protocoloId, tipo)] ?? dataPadrao
+    setConfirmandoMarco(chaveSugestao(protocoloId, tipo))
     try {
-      await confirmarMarco(contratoId, protocoloId, {
-        tipo,
-        data,
-        etapaRef,
-        semanaInicio,
-      })
-      await carregarDadosAux()
+      await confirmarMarco(contratoId, protocoloId, { tipo, data, etapaRef, semanaInicio })
+      setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao confirmar marco.')
     } finally {
@@ -202,7 +267,7 @@ export default function GestaoCronograma() {
           <button
             type="button"
             className="gestao-button-secondary"
-            onClick={() => setSemanaInicio(inicioSemana(hoje))}
+            onClick={() => setSemanaInicio(hoje)}
             disabled={semanaInicio === inicioSemana(hoje)}
           >
             Esta semana
@@ -211,6 +276,23 @@ export default function GestaoCronograma() {
             Próxima semana →
           </button>
         </div>
+      </div>
+
+      <div className="gestao-cronograma-toolbar">
+        <label className="gestao-cronograma-toggle">
+          <input
+            type="checkbox"
+            checked={mostrarConcluidos}
+            onChange={(e) => setMostrarConcluidos(e.target.checked)}
+          />
+          Mostrar concluídos com realização nesta semana
+        </label>
+        <button type="button" className="gestao-button-secondary" disabled={salvandoFila} onClick={() => void copiarFilaSemanaAnterior()}>
+          Copiar fila da semana anterior
+        </button>
+        <button type="button" className="gestao-button-secondary" disabled={salvandoFila} onClick={ordenarPorPrazo}>
+          Ordenar por prazo sugerido
+        </button>
       </div>
 
       <p className="gestao-cronograma-resumo">
@@ -227,8 +309,13 @@ export default function GestaoCronograma() {
           {error}
         </p>
       )}
+      {notice && (
+        <p className="gestao-success" role="status">
+          {notice}
+        </p>
+      )}
 
-      <section className="gestao-cronograma-strip" aria-label="Entregas previstas por dia">
+      <section className="gestao-cronograma-strip" aria-label="Entregas e marcos por dia">
         <div className="gestao-cronograma-dias">
           {dias
             .filter((d) => d.diaUtil)
@@ -236,12 +323,20 @@ export default function GestaoCronograma() {
               <div key={dia.iso} className="gestao-cronograma-dia">
                 <span className="gestao-eyebrow">{dia.rotulo}</span>
                 <ul>
-                  {(porDia[dia.iso] ?? []).length ? (
-                    (porDia[dia.iso] ?? []).map((p) => (
-                      <li key={p.id}>
-                        <Link to={`/gestao-contratos/${contratoId}/protocolos/${p.id}`}>{p.titulo}</Link>
-                      </li>
-                    ))
+                  {(agenda[dia.iso] ?? []).length ? (
+                    (agenda[dia.iso] ?? []).map((ev) =>
+                      ev.tipo === 'previsao' ? (
+                        <li key={`p-${ev.protocolo.id}`} className="gestao-cronograma-chip-previsto">
+                          <Link to={`/gestao-contratos/${contratoId}/protocolos/${ev.protocolo.id}`}>{ev.protocolo.titulo}</Link>
+                          <small>Previsto</small>
+                        </li>
+                      ) : (
+                        <li key={`m-${ev.marcoId}`} className="gestao-cronograma-chip-marco">
+                          <Link to={`/gestao-contratos/${contratoId}/protocolos/${ev.protocoloId}`}>{ev.protocoloTitulo}</Link>
+                          <small>{ev.titulo}</small>
+                        </li>
+                      ),
+                    )
                   ) : (
                     <li className="gestao-cronograma-vazio">—</li>
                   )}
@@ -249,19 +344,6 @@ export default function GestaoCronograma() {
               </div>
             ))}
         </div>
-        {dias.some((d) => !d.diaUtil && (porDia[d.iso]?.length ?? 0) > 0) && (
-          <div className="gestao-cronograma-fds">
-            <span className="gestao-eyebrow">Fim de semana</span>
-            {dias
-              .filter((d) => !d.diaUtil)
-              .flatMap((d) => porDia[d.iso] ?? [])
-              .map((p) => (
-                <Link key={p.id} to={`/gestao-contratos/${contratoId}/protocolos/${p.id}`}>
-                  {p.titulo} ({formatarDataGestao(p.previsao)})
-                </Link>
-              ))}
-          </div>
-        )}
       </section>
 
       <h3>
@@ -269,125 +351,238 @@ export default function GestaoCronograma() {
       </h3>
 
       {!filaProtocolos.length ? (
-        <p>Não há protocolos ativos neste contrato.</p>
+        <p>Não há protocolos nesta visão. Ative concluídos na semana ou cadastre protocolos ativos.</p>
       ) : (
         <ul className="gestao-cronograma-fila">
-          {filaProtocolos.map((p, index) => {
-            const movs = movimentosPorProtocolo[p.id] ?? []
-            const cobrar = deveCobrarConcessionaria(p, movs)
-            const prazo = classificarPrazo(p.previsao, hoje)
-            const sugestoes = sugerirMarcosPendentes(p, marcosDoProtocolo(p.id), movs, hoje)
-            const confirmados = marcosDoProtocolo(p.id).filter((m) => m.origem !== 'sugerido')
-            const pontosProtocolo = pontos.filter((pt) => pt.protocoloId === p.id)
-            const pontosCount = pontosProtocolo.length
-            const previstoVal = previstoDraft[p.id] ?? p.previsao ?? ''
-            return (
-              <li key={p.id}>
-                <div className="gestao-cronograma-ordem">
-                  <span aria-hidden="true">{index + 1}</span>
-                  <div className="gestao-cronograma-ordem-btns">
-                    <button
-                      type="button"
-                      className="gestao-button-secondary"
-                      aria-label={`Subir ${p.titulo} na fila`}
-                      disabled={index === 0 || salvandoFila}
-                      onClick={() => mover(p.id, 'up')}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      className="gestao-button-secondary"
-                      aria-label={`Descer ${p.titulo} na fila`}
-                      disabled={index === filaProtocolos.length - 1 || salvandoFila}
-                      onClick={() => mover(p.id, 'down')}
-                    >
-                      ↓
-                    </button>
-                  </div>
-                </div>
-                <div className="gestao-cronograma-main">
-                  <Link to={`/gestao-contratos/${contratoId}/protocolos/${p.id}`}>
-                    <strong>{p.titulo}</strong>
-                  </Link>
-                  <small>
-                    {p.rodovia} · {p.concessionaria}
-                  </small>
-                  <small>
-                    {rotuloEtapa(p.etapa)} · <span className={badgeStatus(p.status)}>{rotuloStatus(p.status)}</span>
-                  </small>
-                  {cobrar && (
-                    <p className="gestao-cronograma-alerta" role="status">
-                      Cobrar concessionária
-                    </p>
-                  )}
-                  {prazo.prioridade === 'atrasado' && (
-                    <p className="gestao-cronograma-alerta" role="status">
-                      {prazo.rotulo}
-                    </p>
-                  )}
-                </div>
-                <form
-                  className="gestao-cronograma-previsto"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    void savePrevisto(p)
-                  }}
-                >
-                  <label>
-                    Previsto
-                    <input
-                      type="date"
-                      value={previstoVal}
-                      onChange={(e) => setPrevistoDraft((d) => ({ ...d, [p.id]: e.target.value }))}
-                    />
-                  </label>
-                  <button type="submit" className="gestao-button-secondary" disabled={savingPrevisto === p.id}>
-                    {savingPrevisto === p.id ? 'Salvando…' : 'Salvar'}
-                  </button>
-                  {saveStates[p.id] && (
-                    <p className={`gestao-save-feedback gestao-save-feedback-${saveStates[p.id]}`}>
-                      {gestaoSaveFeedback(saveStates[p.id]!, 'protocolo').label}
-                    </p>
-                  )}
-                </form>
-                <div className="gestao-cronograma-marcos">
-                  <span className="gestao-eyebrow">Marcos</span>
-                  {confirmados.map((m) => (
-                    <p key={m.id} className="gestao-cronograma-marco-ok">
-                      {m.titulo ?? ROTULO_MARCO[m.tipo]} · {formatarDataGestao(m.data)}
-                    </p>
-                  ))}
-                  {sugestoes.map((s) => (
-                    <div key={s.tipo} className="gestao-cronograma-marco-sugerido">
-                      <span>
-                        {s.titulo} · {formatarDataGestao(s.data)} (sugerido)
-                      </span>
-                      <button
-                        type="button"
-                        className="gestao-button-secondary"
-                        disabled={confirmandoMarco === `${p.id}-${s.tipo}`}
-                        onClick={() => void confirmarSugestao(p.id, s.tipo, s.data, s.etapaRef)}
-                      >
-                        Confirmar
-                      </button>
-                    </div>
-                  ))}
-                  <MarcoRapido
-                    onAdd={(tipo, data, titulo) =>
-                      void criarMarcoManual(contratoId, p.id, tipo, data, titulo, semanaInicio).then(() => carregarDadosAux())
-                    }
-                  />
-                </div>
-                <div className="gestao-cronograma-pontos" title={pontosProtocolo.map((pt) => pt.codigo).join(', ')}>
-                  {pontosCount} {pontosCount === 1 ? 'ponto' : 'pontos'}
-                </div>
-              </li>
-            )
-          })}
+          {filaProtocolos.map((p, index) => (
+            <CronogramaFilaRow
+              key={p.id}
+              contratoId={contratoId}
+              protocolo={p}
+              index={index}
+              total={filaProtocolos.length}
+              salvandoFila={salvandoFila}
+              movimentos={movimentosPorProtocolo[p.id] ?? []}
+              marcos={marcosDoProtocolo(p.id)}
+              hoje={hoje}
+              previstoVal={previstoDraft[p.id] ?? p.previsao ?? ''}
+              savingPrevisto={savingPrevisto === p.id}
+              saveState={saveStates[p.id]}
+              datasSugestao={datasSugestao}
+              confirmandoMarco={confirmandoMarco}
+              pontosCount={pontos.filter((pt) => pt.protocoloId === p.id).length}
+              pontosTooltip={pontos.filter((pt) => pt.protocoloId === p.id).map((pt) => pt.codigo).join(', ')}
+              rotuloEtapa={rotuloEtapa}
+              rotuloStatus={rotuloStatus}
+              badgeStatus={badgeStatus}
+              onMover={mover}
+              onPrevistoChange={(v) => setPrevistoDraft((d) => ({ ...d, [p.id]: v }))}
+              onSavePrevisto={() => void savePrevisto(p)}
+              onDataSugestaoChange={(key, v) => setDatasSugestao((d) => ({ ...d, [key]: v }))}
+              onConfirmarSugestao={confirmarSugestao}
+              onMarcoManual={(tipo, data, titulo) =>
+                void criarMarcoManual(contratoId, p.id, tipo, data, titulo, semanaInicio).catch((err) =>
+                  setError(err instanceof Error ? err.message : 'Erro ao adicionar marco.'),
+                )
+              }
+              onAtualizarMarco={(id, data) =>
+                void atualizarMarcoCronograma(id, { data }).catch((err) =>
+                  setError(err instanceof Error ? err.message : 'Erro ao atualizar marco.'),
+                )
+              }
+              onExcluirMarco={(id) =>
+                void excluirMarcoCronograma(id).catch((err) =>
+                  setError(err instanceof Error ? err.message : 'Erro ao excluir marco.'),
+                )
+              }
+              chaveSugestao={chaveSugestao}
+            />
+          ))}
         </ul>
       )}
     </section>
+  )
+}
+
+function isoDateFrom(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+type FilaRowProps = {
+  contratoId: string
+  protocolo: Protocolo
+  index: number
+  total: number
+  salvandoFila: boolean
+  movimentos: (Movimento & { id: string })[]
+  marcos: CronogramaMarco[]
+  hoje: string
+  previstoVal: string
+  savingPrevisto: boolean
+  saveState?: GestaoSaveState
+  datasSugestao: Record<string, string>
+  confirmandoMarco: string
+  pontosCount: number
+  pontosTooltip: string
+  rotuloEtapa: (v: string) => string
+  rotuloStatus: (v: string) => string
+  badgeStatus: (v: string) => string
+  onMover: (id: string, dir: 'up' | 'down') => void
+  onPrevistoChange: (v: string) => void
+  onSavePrevisto: () => void
+  onDataSugestaoChange: (key: string, v: string) => void
+  onConfirmarSugestao: (protocoloId: string, tipo: MarcoTipo, dataPadrao: string, etapaRef?: Etapa) => Promise<void>
+  onMarcoManual: (tipo: MarcoTipo, data: string, titulo: string) => void
+  onAtualizarMarco: (id: string, data: string) => void
+  onExcluirMarco: (id: string) => void
+  chaveSugestao: (protocoloId: string, tipo: MarcoTipo) => string
+}
+
+function CronogramaFilaRow(props: FilaRowProps) {
+  const {
+    contratoId,
+    protocolo: p,
+    index,
+    total,
+    salvandoFila,
+    movimentos,
+    marcos,
+    hoje,
+    previstoVal,
+    savingPrevisto,
+    saveState,
+    datasSugestao,
+    confirmandoMarco,
+    pontosCount,
+    pontosTooltip,
+    rotuloEtapa,
+    rotuloStatus,
+    badgeStatus,
+    onMover,
+    onPrevistoChange,
+    onSavePrevisto,
+    onDataSugestaoChange,
+    onConfirmarSugestao,
+    onMarcoManual,
+    onAtualizarMarco,
+    onExcluirMarco,
+    chaveSugestao,
+  } = props
+
+  const cobrar = deveCobrarConcessionaria(p, movimentos)
+  const prazo = classificarPrazo(p.previsao, hoje)
+  const sugestoes = sugerirMarcosPendentes(p, marcos, movimentos, hoje)
+  const confirmados = marcos.filter((m) => m.origem === 'confirmado' || m.origem === 'manual')
+
+  return (
+    <li>
+      <div className="gestao-cronograma-ordem">
+        <span aria-hidden="true">{index + 1}</span>
+        <div className="gestao-cronograma-ordem-btns">
+          <button
+            type="button"
+            className="gestao-button-secondary"
+            aria-label={`Subir ${p.titulo} na fila`}
+            disabled={index === 0 || salvandoFila}
+            onClick={() => onMover(p.id, 'up')}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className="gestao-button-secondary"
+            aria-label={`Descer ${p.titulo} na fila`}
+            disabled={index === total - 1 || salvandoFila}
+            onClick={() => onMover(p.id, 'down')}
+          >
+            ↓
+          </button>
+        </div>
+      </div>
+      <div className="gestao-cronograma-main">
+        <Link to={`/gestao-contratos/${contratoId}/protocolos/${p.id}`}>
+          <strong>{p.titulo}</strong>
+        </Link>
+        <small>
+          {p.rodovia} · {p.concessionaria}
+        </small>
+        <small>
+          {rotuloEtapa(p.etapa)} · <span className={badgeStatus(p.status)}>{rotuloStatus(p.status)}</span>
+        </small>
+        {cobrar && (
+          <p className="gestao-cronograma-alerta" role="status">
+            Cobrar concessionária
+          </p>
+        )}
+        {prazo.prioridade === 'atrasado' && (
+          <p className="gestao-cronograma-alerta" role="status">
+            {prazo.rotulo}
+          </p>
+        )}
+      </div>
+      <form
+        className="gestao-cronograma-previsto"
+        onSubmit={(e) => {
+          e.preventDefault()
+          onSavePrevisto()
+        }}
+      >
+        <label>
+          Previsto
+          <InputDataGestao value={previstoVal} onChange={onPrevistoChange} />
+        </label>
+        <button type="submit" className="gestao-button-secondary" disabled={savingPrevisto}>
+          {savingPrevisto ? 'Salvando…' : 'Salvar'}
+        </button>
+        {saveState && (
+          <p className={`gestao-save-feedback gestao-save-feedback-${saveState}`}>
+            {gestaoSaveFeedback(saveState, 'protocolo').label}
+          </p>
+        )}
+      </form>
+      <div className="gestao-cronograma-marcos">
+        <span className="gestao-eyebrow">Marcos</span>
+        {confirmados.map((m) => (
+          <div key={m.id} className="gestao-cronograma-marco-ok-row">
+            <span>
+              {m.titulo ?? ROTULO_MARCO[m.tipo]}
+            </span>
+            <InputDataGestao
+              aria-label={`Data do marco ${m.titulo ?? m.tipo}`}
+              value={m.data}
+              onChange={(iso) => onAtualizarMarco(m.id, iso)}
+            />
+            <button type="button" className="gestao-button-link" onClick={() => onExcluirMarco(m.id)}>
+              Remover
+            </button>
+          </div>
+        ))}
+        {sugestoes.map((s) => {
+          const key = chaveSugestao(p.id, s.tipo)
+          return (
+            <div key={s.tipo} className="gestao-cronograma-marco-sugerido">
+              <span>{s.titulo} (sugerido)</span>
+              <InputDataGestao
+                value={datasSugestao[key] ?? s.data}
+                onChange={(iso) => onDataSugestaoChange(key, iso)}
+              />
+              <button
+                type="button"
+                className="gestao-button-secondary"
+                disabled={confirmandoMarco === key}
+                onClick={() => void onConfirmarSugestao(p.id, s.tipo, s.data, s.etapaRef)}
+              >
+                Confirmar
+              </button>
+            </div>
+          )
+        })}
+        <MarcoRapido onAdd={onMarcoManual} />
+      </div>
+      <div className="gestao-cronograma-pontos" title={pontosTooltip}>
+        {pontosCount} {pontosCount === 1 ? 'ponto' : 'pontos'}
+      </div>
+    </li>
   )
 }
 
@@ -425,7 +620,7 @@ function MarcoRapido({ onAdd }: { onAdd: (tipo: MarcoTipo, data: string, titulo:
       </label>
       <label>
         Data
-        <input type="date" required value={data} onChange={(e) => setData(e.target.value)} />
+        <InputDataGestao required value={data} onChange={setData} />
       </label>
       {tipo === 'outro' && (
         <label>

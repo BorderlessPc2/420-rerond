@@ -89,12 +89,20 @@ service cloud.firestore {
         && data.origem in ['sugerido', 'confirmado', 'manual']
         && optionalText(data, 'titulo', 160)
         && optionalDate(data, 'semanaInicio')
-        && (!('etapaRef' in data) || validStage(data.etapaRef));
+        && (!('etapaRef' in data) || validStage(data.etapaRef))
+        && (!('criadoEm' in data) || data.criadoEm is timestamp)
+        && (!('atualizadoEm' in data) || data.atualizadoEm is timestamp);
     }
 
-    function validCronogramaSemana(data) {
+    function validIsoSemana(id) {
+      return id is string && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function validCronogramaSemana(data, semanaDocId) {
       return data.keys().hasAll(['semanaInicio', 'protocoloIds'])
         && data.keys().hasOnly(['semanaInicio', 'protocoloIds', 'atualizadoEm'])
+        && validIsoSemana(semanaDocId)
+        && data.semanaInicio == semanaDocId
         && optionalDate(data, 'semanaInicio')
         && data.semanaInicio != ''
         && data.protocoloIds is list
@@ -257,7 +265,8 @@ service cloud.firestore {
 
       match /cronogramaSemanas/{semanaId} {
         allow read: if request.auth != null;
-        allow create, update: if request.auth != null && validCronogramaSemana(request.resource.data);
+        allow create, update: if request.auth != null
+          && validCronogramaSemana(request.resource.data, semanaId);
         allow delete: if request.auth != null;
       }
     }
@@ -265,7 +274,12 @@ service cloud.firestore {
     match /gestaoCronogramaMarcos/{marcoId} {
       allow read: if request.auth != null;
       allow create: if request.auth != null && validCronogramaMarco(request.resource.data);
-      allow update: if request.auth != null && validCronogramaMarco(request.resource.data);
+      allow update: if request.auth != null && validCronogramaMarco(request.resource.data)
+        && request.resource.data.contratoId == resource.data.contratoId
+        && request.resource.data.protocoloId == resource.data.protocoloId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'data', 'titulo', 'tipo', 'origem', 'etapaRef', 'semanaInicio', 'atualizadoEm',
+        ]);
       allow delete: if request.auth != null;
     }
 
