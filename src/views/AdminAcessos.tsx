@@ -45,6 +45,7 @@ export default function AdminAcessos() {
   const [busca, setBusca] = useState('')
   const [perfilUid, setPerfilUid] = useState<string | null>(null)
   const [editandoUid, setEditandoUid] = useState<string | null>(null)
+  const [formAberto, setFormAberto] = useState(false)
   const [formOriginal, setFormOriginal] = useState<string>('')
 
   const podeGerir = useMemo(
@@ -124,6 +125,7 @@ export default function AdminAcessos() {
       await reload()
       setForm(formVazio())
       setEditandoUid(null)
+      setFormAberto(false)
       setFormOriginal('')
       if (result.senhaProvisoria) {
         setNotice(
@@ -142,8 +144,17 @@ export default function AdminAcessos() {
   const cancelarEdicao = () => {
     setForm(formVazio())
     setEditandoUid(null)
+    setFormAberto(false)
     setFormOriginal('')
     setError('')
+  }
+
+  const abrirNovaConta = () => {
+    setForm(formVazio())
+    setEditandoUid(null)
+    setFormOriginal('')
+    setError('')
+    setFormAberto(true)
   }
 
   const formAlterado = editandoUid !== null && JSON.stringify(form) !== formOriginal
@@ -174,15 +185,18 @@ export default function AdminAcessos() {
           (ex.: estagiária PAX) podem ter só Gestão de contratos e um contrato específico com
           todas as abas desse contrato.
         </p>
+        <button type="button" className="admin-acessos-nova-conta" onClick={abrirNovaConta}>
+          <UserPlus size={18} /> Nova conta
+        </button>
       </header>
 
       {error && <p className="admin-acessos-error" role="alert">{error}</p>}
       {notice && <p className="admin-acessos-success" role="status">{notice}</p>}
 
       <ModalGestao
-        open={Boolean(editandoUid)}
-        title="Editar acesso"
-        description="Configure os dados, módulos e contratos visíveis para este perfil."
+        open={formAberto}
+        title={editandoUid ? 'Editar acesso' : 'Nova conta'}
+        description={editandoUid ? 'Configure os dados, módulos e contratos visíveis para este perfil.' : 'Preencha os dados e defina os acessos da nova conta.'}
         labelledBy="admin-editar-acesso-title"
         describedBy="admin-editar-acesso-desc"
         eyebrow="Acessos da plataforma"
@@ -358,6 +372,7 @@ export default function AdminAcessos() {
                     setForm(novoForm)
                     setFormOriginal(JSON.stringify(novoForm))
                     setEditandoUid(m.uid)
+                    setFormAberto(true)
                   }}
                 >
                   Editar
