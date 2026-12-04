@@ -1,13 +1,31 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, FileText, Plus, Building2, Users, FolderKanban, Menu, X, LogOut, Layers3, Brain, BarChart3, BriefcaseBusiness } from 'lucide-react'
+import { LayoutDashboard, FileText, Plus, Building2, Users, FolderKanban, Menu, X, LogOut, Layers3, Brain, BarChart3, BriefcaseBusiness, Shield } from 'lucide-react'
 import { logout } from '../services/auth/authService'
+import { podeGerirMembros, temModulo } from '../config/platformAcesso'
+import { useAuth } from '../auth/AuthProvider'
+import { usePlatformMember } from '../auth/PlatformMemberProvider'
+import { moduloParaPathname } from '../utils/platformRota'
 import './Layout.css'
 
 export default function Layout() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const { membro, legadoSemPerfil, loading: loadingMembro } = usePlatformMember()
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+
+  useEffect(() => {
+    if (loadingMembro || location.pathname === '/acesso-negado') return
+    const modulo = moduloParaPathname(location.pathname)
+    if (!modulo) return
+    if (legadoSemPerfil || temModulo(membro, modulo, user?.email)) return
+    navigate('/acesso-negado', { replace: true, state: { from: location.pathname } })
+  }, [location.pathname, membro, legadoSemPerfil, loadingMembro, navigate, user?.email])
+
+  const show = (modulo: Parameters<typeof temModulo>[1]) =>
+    legadoSemPerfil || temModulo(membro, modulo, user?.email)
+  const showAdmin = podeGerirMembros(membro, user?.email ?? null)
 
   const handleLogout = async () => {
     await logout()
@@ -42,86 +60,116 @@ export default function Layout() {
           <img src="/logo420.png" alt="Baseinfra" className="sidebar-logo" />
         </div>
         <nav className="sidebar-nav">
-          <Link
-            to="/dashboard"
-            className={`nav-item ${isActive('/dashboard') ? 'active' : ''}`}
-            onClick={closeMobileMenu}
-          >
-            <LayoutDashboard size={20} />
-            <span>Dashboard</span>
-          </Link>
-          <Link
-            to="/gestao-contratos"
-            className={`nav-item ${location.pathname.startsWith('/gestao-contratos') ? 'active' : ''}`}
-            onClick={closeMobileMenu}
-          >
-            <BriefcaseBusiness size={20} />
-            <span>Gestão de Contratos</span>
-          </Link>
-          <Link
-            to="/solicitacoes"
-            className={`nav-item ${isActive('/solicitacoes') ? 'active' : ''}`}
-            onClick={closeMobileMenu}
-          >
-            <FileText size={20} />
-            <span>Solicitações</span>
-          </Link>
-          <Link
-            to="/clientes"
-            className={`nav-item ${isActive('/clientes') ? 'active' : ''}`}
-            onClick={closeMobileMenu}
-          >
-            <Users size={20} />
-            <span>Clientes</span>
-          </Link>
-          <Link
-            to="/processos"
-            className={`nav-item ${location.pathname.startsWith('/processos') ? 'active' : ''}`}
-            onClick={closeMobileMenu}
-          >
-            <FolderKanban size={20} />
-            <span>Processos</span>
-          </Link>
-          <Link
-            to="/nova-solicitacao"
-            className={`nav-item ${isActive('/nova-solicitacao') ? 'active' : ''}`}
-            onClick={closeMobileMenu}
-          >
-            <Plus size={20} />
-            <span>Nova Solicitação</span>
-          </Link>
-          <Link
-            to="/ensinar-ia"
-            className={`nav-item ${isActive('/ensinar-ia') ? 'active' : ''}`}
-            onClick={closeMobileMenu}
-          >
-            <Brain size={20} />
-            <span>Ensinar a IA</span>
-          </Link>
-          <Link
-            to="/metricas-ia"
-            className={`nav-item ${isActive('/metricas-ia') ? 'active' : ''}`}
-            onClick={closeMobileMenu}
-          >
-            <BarChart3 size={20} />
-            <span>Métricas IA</span>
-          </Link>
-          <Link
-            to="/configuracoes"
-            className={`nav-item ${isActive('/configuracoes') ? 'active' : ''}`}
-            onClick={closeMobileMenu}
-          >
-            <Layers3 size={20} />
-            <span>Configurações</span>
-          </Link>
-          <Link
-            to="/concessionarias/nova"
-            className={`nav-item ${isActive('/concessionarias/nova') ? 'active' : ''}`}
-            onClick={closeMobileMenu}
-          >
-            <Building2 size={20} />
-            <span>Nova Organização</span>
-          </Link>
+          {show('dashboard') && (
+            <Link
+              to="/dashboard"
+              className={`nav-item ${isActive('/dashboard') ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+            >
+              <LayoutDashboard size={20} />
+              <span>Dashboard</span>
+            </Link>
+          )}
+          {show('gestao_contratos') && (
+            <Link
+              to="/gestao-contratos"
+              className={`nav-item ${location.pathname.startsWith('/gestao-contratos') ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+            >
+              <BriefcaseBusiness size={20} />
+              <span>Gestão de Contratos</span>
+            </Link>
+          )}
+          {show('solicitacoes') && (
+            <Link
+              to="/solicitacoes"
+              className={`nav-item ${isActive('/solicitacoes') ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+            >
+              <FileText size={20} />
+              <span>Solicitações</span>
+            </Link>
+          )}
+          {show('clientes') && (
+            <Link
+              to="/clientes"
+              className={`nav-item ${isActive('/clientes') ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+            >
+              <Users size={20} />
+              <span>Clientes</span>
+            </Link>
+          )}
+          {show('processos') && (
+            <Link
+              to="/processos"
+              className={`nav-item ${location.pathname.startsWith('/processos') ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+            >
+              <FolderKanban size={20} />
+              <span>Processos</span>
+            </Link>
+          )}
+          {show('nova_solicitacao') && (
+            <Link
+              to="/nova-solicitacao"
+              className={`nav-item ${isActive('/nova-solicitacao') ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+            >
+              <Plus size={20} />
+              <span>Nova Solicitação</span>
+            </Link>
+          )}
+          {show('ensinar_ia') && (
+            <Link
+              to="/ensinar-ia"
+              className={`nav-item ${isActive('/ensinar-ia') ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+            >
+              <Brain size={20} />
+              <span>Ensinar a IA</span>
+            </Link>
+          )}
+          {show('metricas_ia') && (
+            <Link
+              to="/metricas-ia"
+              className={`nav-item ${isActive('/metricas-ia') ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+            >
+              <BarChart3 size={20} />
+              <span>Métricas IA</span>
+            </Link>
+          )}
+          {show('configuracoes') && (
+            <Link
+              to="/configuracoes"
+              className={`nav-item ${isActive('/configuracoes') ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+            >
+              <Layers3 size={20} />
+              <span>Configurações</span>
+            </Link>
+          )}
+          {show('concessionarias') && (
+            <Link
+              to="/concessionarias/nova"
+              className={`nav-item ${isActive('/concessionarias/nova') ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+            >
+              <Building2 size={20} />
+              <span>Nova Organização</span>
+            </Link>
+          )}
+          {showAdmin && (
+            <Link
+              to="/admin/acessos"
+              className={`nav-item ${location.pathname.startsWith('/admin/acessos') ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+            >
+              <Shield size={20} />
+              <span>Acessos</span>
+            </Link>
+          )}
           <button type="button" className="nav-item nav-item-button" onClick={handleLogout}>
             <LogOut size={20} />
             <span>Sair</span>

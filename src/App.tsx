@@ -1,5 +1,9 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
+import { PlatformMemberProvider } from './auth/PlatformMemberProvider'
+import HomeRedirect from './components/HomeRedirect'
+import AcessoNegado from './views/AcessoNegado'
+import AdminAcessos from './views/AdminAcessos'
 import Login from './views/Login'
 import ProtectedRoute from './components/ProtectedRoute'
 import Layout from './components/Layout'
@@ -37,9 +41,12 @@ function App() {
         <Route path="/ui/register" element={<RegisterScreen />} />
         <Route path="/ui/home" element={<HomeScreen />} />
         <Route element={<ProtectedRoute />}>
+          <Route element={<PlatformMemberProvider />}>
           <Route element={<AnaliseJobProvider />}>
           <Route path="/" element={<Layout />}>
-            <Route index element={<Navigate to="/dashboard" replace />} />
+            <Route index element={<HomeRedirect />} />
+            <Route path="acesso-negado" element={<AcessoNegado />} />
+            <Route path="admin/acessos" element={<AdminAcessos />} />
             <Route path="dashboard" element={<Dashboard />} />
             <Route path="clientes" element={<Clientes />} />
             <Route path="processos" element={<Processos />} />
@@ -62,6 +69,7 @@ function App() {
             <Route path="metricas-ia" element={<MetricasIA />} />
             <Route path="concessionarias/nova" element={<NovaConcessionaria />} />
             <Route path="solicitacao-registrada" element={<SolicitacaoRegistrada />} />
+          </Route>
           </Route>
           </Route>
         </Route>

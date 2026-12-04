@@ -5,6 +5,7 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { defineSecret, defineString } from "firebase-functions/params";
+import { handleAdminPlatformMembro } from "./platformMembros";
 
 import {
   initOpenAI,
@@ -1024,4 +1025,13 @@ export const formatarRelatorioComplementos = onCall(
       analisadoEm: updatedData.analisadoEm?.toDate?.()?.toISOString() ?? null,
     };
   },
+);
+
+export const adminPlatformMembro = onCall(
+  {
+    region: "southamerica-east1",
+    timeoutSeconds: 60,
+    memory: "256MiB",
+  },
+  async (request) => handleAdminPlatformMembro(request),
 );

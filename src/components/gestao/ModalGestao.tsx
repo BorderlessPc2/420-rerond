@@ -33,6 +33,8 @@ type ModalGestaoProps = {
   initialFocus?: 'close' | 'content'
   /** Classe extra no painel (ex.: largura compacta). */
   modalClassName?: string
+  /** Texto acima do título (padrão: Gestão de contratos). */
+  eyebrow?: string
 }
 
 const focusFirstField = (content: HTMLDivElement | null, closeButton: HTMLButtonElement | null, initialFocus: 'close' | 'content') => {
@@ -55,6 +57,7 @@ export default function ModalGestao({
   describedBy,
   initialFocus = 'content',
   modalClassName,
+  eyebrow = 'Gestão de contratos',
 }: ModalGestaoProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -119,7 +122,7 @@ export default function ModalGestao({
       >
         <div className="gestao-modal-shell">
           <header className="gestao-modal-header">
-            <div><span className="gestao-eyebrow">Gestão de contratos</span><h2 id={labelledBy}>{title}</h2>{description && <p id={describedBy}>{description}</p>}</div>
+            <div><span className="gestao-eyebrow">{eyebrow}</span><h2 id={labelledBy}>{title}</h2>{description && <p id={describedBy}>{description}</p>}</div>
           </header>
           <div ref={contentRef} className="gestao-modal-body">{children}</div>
           <button ref={closeButtonRef} type="button" className="gestao-modal-close" onClick={() => onCloseRef.current()} aria-label="Fechar janela">×</button>

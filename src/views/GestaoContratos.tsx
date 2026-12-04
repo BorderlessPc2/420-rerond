@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { Search } from 'lucide-react'
+
 import {
   atualizarContrato,
   criarContrato,
@@ -25,12 +27,15 @@ import type { PontoInput } from '../services/gestaoValidacao'
 import { ContratoFormFields } from './gestaoContratoForm'
 import { contratoFromModel, contratoVazio, tituloContratoGestao } from './gestaoContratoHelpers'
 import { nomeGestao } from './gestaoUi'
+import { acessoTotalGestaoContratos, gestaoContratoVisivel } from '../config/platformAcesso'
+import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import './GestaoContratos.css'
 
 type ModoImportacaoContrato = 'nenhum' | 'planilha_completa' | 'protocolo_inicial'
 
 export default function GestaoContratos() {
   const navigate = useNavigate()
+  const { membro, legadoSemPerfil } = usePlatformMember()
   const [contratos, setContratos] = useState<Contrato[]>([])
   const [draft, setDraft] = useState<ContratoInput>(contratoVazio())
   const [error, setError] = useState('')
@@ -40,6 +45,8 @@ export default function GestaoContratos() {
   const [deleting, setDeleting] = useState<Contrato | null>(null)
   const [menuOpen, setMenuOpen] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [busca, setBusca] = useState('')
+  const [ordenacao, setOrdenacao] = useState<'nome' | 'recente'>('nome')
 
   const [modoImportacao, setModoImportacao] = useState<ModoImportacaoContrato>('nenhum')
   const [preview, setPreview] = useState<ImportPreview | null>(null)
@@ -55,6 +62,32 @@ export default function GestaoContratos() {
     () => (preview ? enriquecerPreviewImportacao(preview, [], []) : null),
     [preview],
   )
+
+  const contratosVisiveis = useMemo(
+    () =>
+      contratos.filter((c) => legadoSemPerfil || gestaoContratoVisivel(membro, c.id)),
+    [contratos, membro, legadoSemPerfil],
+  )
+
+  const contratosExibidos = useMemo(() => {
+    const termo = busca.trim().toLocaleLowerCase('pt-BR')
+    return [...contratosVisiveis]
+      .filter((contrato) => {
+        if (!termo) return true
+        return [contrato.nome, contrato.numero, contrato.situacao]
+          .filter(Boolean)
+          .join(' ')
+          .toLocaleLowerCase('pt-BR')
+          .includes(termo)
+      })
+      .sort((a, b) =>
+        ordenacao === 'nome'
+          ? a.nome.localeCompare(b.nome, 'pt-BR')
+          : String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')),
+      )
+  }, [busca, contratosVisiveis, ordenacao])
+
+  const podeCriarContrato = legadoSemPerfil || acessoTotalGestaoContratos(membro)
 
   const load = async () => {
     try {
@@ -220,9 +253,11 @@ export default function GestaoContratos() {
           <h1>Gestão de Contratos</h1>
           <p>Selecione um contrato para acompanhar aprovações, pontos e entregas.</p>
         </div>
-        <button type="button" onClick={openCriacao} aria-haspopup="dialog">
-          Novo contrato
-        </button>
+        {podeCriarContrato && (
+          <button type="button" onClick={openCriacao} aria-haspopup="dialog">
+            Novo contrato
+          </button>
+        )}
       </header>
       {error && !creating && <p className="gestao-error" role="alert">{error}</p>}
       <ModalGestao
@@ -427,19 +462,41 @@ export default function GestaoContratos() {
         )}
       </ModalGestao>
       <section>
-        <div className="gestao-section-head">
+        <div className="gestao-section-head gestao-contracts-section-head">
           <div>
             <h2>Contratos</h2>
             <p>
-              {contratos.length} {contratos.length === 1 ? 'contrato disponível' : 'contratos disponíveis'}
+              {contratosExibidos.length} de {contratosVisiveis.length}{' '}
+              {contratosVisiveis.length === 1 ? 'contrato disponível' : 'contratos disponíveis'}
             </p>
           </div>
+          {!loading && contratosVisiveis.length > 0 && (
+            <div className="gestao-contracts-toolbar">
+              <label className="gestao-contracts-search">
+                <Search size={17} aria-hidden="true" />
+                <span className="gestao-sr">Buscar contrato</span>
+                <input
+                  type="search"
+                  placeholder="Nome, número ou situação"
+                  value={busca}
+                  onChange={(event) => setBusca(event.target.value)}
+                />
+              </label>
+              <label className="gestao-contracts-sort">
+                <span>Ordenar</span>
+                <select value={ordenacao} onChange={(event) => setOrdenacao(event.target.value as typeof ordenacao)}>
+                  <option value="nome">Nome</option>
+                  <option value="recente">Atualização recente</option>
+                </select>
+              </label>
+            </div>
+          )}
         </div>
         {loading ? (
           <GestaoLoadingSkeleton variant="contratos" label="Carregando contratos" />
-        ) : contratos.length ? (
+        ) : contratosExibidos.length ? (
           <ul className="gestao-grid">
-            {contratos.map((contrato) => (
+            {contratosExibidos.map((contrato) => (
               <li className="gestao-contract-item" key={contrato.id}>
                 <Link className="gestao-card gestao-contract-card" to={`/gestao-contratos/${contrato.id}`}>
                   <span className="gestao-eyebrow">{contrato.numero?.trim() ? `Contrato ${contrato.numero}` : 'Contrato'}</span>
@@ -477,6 +534,14 @@ export default function GestaoContratos() {
               </li>
             ))}
           </ul>
+        ) : busca.trim() ? (
+          <div className="gestao-empty gestao-empty-search">
+            <h3>Nenhum contrato encontrado</h3>
+            <p>Altere o termo de busca ou limpe o filtro para ver todos os contratos disponíveis.</p>
+            <button type="button" className="gestao-button-secondary" onClick={() => setBusca('')}>
+              Limpar busca
+            </button>
+          </div>
         ) : (
           <div className="gestao-empty">
             <h3>Nenhum contrato cadastrado</h3>

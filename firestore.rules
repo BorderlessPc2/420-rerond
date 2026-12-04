@@ -220,8 +220,57 @@ service cloud.firestore {
         && (!('createdAt' in data) || data.createdAt is timestamp);
     }
 
+    function platformMembroRef() {
+      return /databases/$(database)/documents/platformMembros/$(request.auth.uid);
+    }
+
+    function platformLegado() {
+      return request.auth != null && !exists(platformMembroRef());
+    }
+
+    function platformDados() {
+      return get(platformMembroRef()).data;
+    }
+
+    function platformAtivo() {
+      return exists(platformMembroRef()) && platformDados().ativo == true;
+    }
+
+    function platformElevado() {
+      return platformAtivo() && platformDados().role in ['super_admin', 'admin'];
+    }
+
+    function platformModulo(mod) {
+      return platformLegado()
+        || platformElevado()
+        || (platformAtivo() && mod in platformDados().modulos);
+    }
+
+    function platformGestaoContrato(contratoId) {
+      return platformLegado()
+        || platformElevado()
+        || (platformAtivo()
+            && 'gestao_contratos' in platformDados().modulos
+            && contratoId in platformDados().gestaoContratoIds);
+    }
+
+    function platformPodeGerirMembros() {
+      return platformElevado()
+        || (request.auth != null && request.auth.token.email == 'borderlessrerond@gmail.com');
+    }
+
+    match /platformMembros/{uid} {
+      allow read: if request.auth != null
+        && (request.auth.uid == uid || platformPodeGerirMembros());
+      allow write: if false;
+    }
+
+    match /platformAuditoria/{docId} {
+      allow read, write: if false;
+    }
+
     match /solicitacoes/{solicitacaoId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if request.auth != null && platformModulo('solicitacoes');
 
       match /relatoriosPdf/{reportId} {
         allow read, write: if request.auth != null;
@@ -234,58 +283,68 @@ service cloud.firestore {
     }
 
     match /concessionarias/{concessionariaId} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null;
+      allow read: if request.auth != null && platformModulo('configuracoes');
+      allow create, update: if request.auth != null && platformModulo('configuracoes');
       allow delete: if false;
     }
 
     match /clientes/{clienteId} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null;
+      allow read: if request.auth != null && platformModulo('clientes');
+      allow create, update: if request.auth != null && platformModulo('clientes');
       allow delete: if false;
     }
 
     match /processos/{processoId} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null;
+      allow read: if request.auth != null && platformModulo('processos');
+      allow create, update: if request.auth != null && platformModulo('processos');
       allow delete: if false;
     }
 
     match /gestaoContratos/{contratoId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && validContrato(request.resource.data)
+      allow read: if request.auth != null && platformGestaoContrato(contratoId);
+      allow create: if request.auth != null && (platformLegado() || platformElevado())
+        && validContrato(request.resource.data)
         && request.resource.data.createdAt == request.time;
-      allow update: if request.auth != null && validContrato(request.resource.data)
+      allow update: if request.auth != null && platformGestaoContrato(contratoId)
+        && validContrato(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'nome', 'clienteId', 'numero', 'objeto', 'vigenciaInicio', 'vigenciaFim',
           'situacao', 'observacoes', 'dashboardConfig', 'statusPersonalizados',
         ])
         && request.resource.data.createdAt == resource.data.createdAt;
-      allow delete: if request.auth != null;
+      allow delete: if request.auth != null && (platformLegado() || platformElevado());
 
       match /cronogramaSemanas/{semanaId} {
-        allow read: if request.auth != null;
+        allow read: if request.auth != null && platformGestaoContrato(contratoId);
         allow create, update: if request.auth != null
+          && platformGestaoContrato(contratoId)
           && validCronogramaSemana(request.resource.data, semanaId);
-        allow delete: if request.auth != null;
+        allow delete: if request.auth != null && platformGestaoContrato(contratoId);
       }
     }
 
     match /gestaoCronogramaMarcos/{marcoId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && validCronogramaMarco(request.resource.data);
+      allow read: if request.auth != null
+        && platformGestaoContrato(resource.data.contratoId);
+      allow create: if request.auth != null
+        && validCronogramaMarco(request.resource.data)
+        && platformGestaoContrato(request.resource.data.contratoId);
       allow update: if request.auth != null && validCronogramaMarco(request.resource.data)
+        && platformGestaoContrato(resource.data.contratoId)
         && request.resource.data.contratoId == resource.data.contratoId
         && request.resource.data.protocoloId == resource.data.protocoloId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'data', 'titulo', 'tipo', 'origem', 'etapaRef', 'semanaInicio', 'atualizadoEm',
         ]);
-      allow delete: if request.auth != null;
+      allow delete: if request.auth != null
+        && platformGestaoContrato(resource.data.contratoId);
     }
 
     match /gestaoProtocolos/{protocoloId} {
-      allow read: if request.auth != null;
+      allow read: if request.auth != null
+        && platformGestaoContrato(resource.data.contratoId);
       allow create: if request.auth != null && validProtocolo(request.resource.data)
+        && platformGestaoContrato(request.resource.data.contratoId)
         && request.resource.data.createdAt == request.time
         && exists(/databases/$(database)/documents/gestaoContratos/$(request.resource.data.contratoId));
       allow update: if request.auth != null && validProtocolo(request.resource.data)
@@ -293,13 +352,17 @@ service cloud.firestore {
           'titulo', 'concessionaria', 'rodovia', 'numero', 'etapa', 'status',
           'previsao', 'realizadoEm', 'rodada',
         ])
-        && request.resource.data.contratoId == resource.data.contratoId;
-      allow delete: if request.auth != null;
+        && request.resource.data.contratoId == resource.data.contratoId
+        && platformGestaoContrato(resource.data.contratoId);
+      allow delete: if request.auth != null
+        && platformGestaoContrato(resource.data.contratoId);
     }
 
     match /gestaoPontos/{pontoId} {
-      allow read: if request.auth != null;
+      allow read: if request.auth != null
+        && platformGestaoContrato(resource.data.contratoId);
       allow create: if request.auth != null && validPonto(request.resource.data)
+        && platformGestaoContrato(request.resource.data.contratoId)
         && (request.resource.data.protocoloId == null
           || protocoloReferenciaPontoOk(
             request.resource.data.protocoloId,
@@ -315,13 +378,17 @@ service cloud.firestore {
           || protocoloReferenciaPontoOk(
             request.resource.data.protocoloId,
             request.resource.data.contratoId
-          ));
-      allow delete: if request.auth != null && resource.data.contratoId is string;
+          ))
+        && platformGestaoContrato(resource.data.contratoId);
+      allow delete: if request.auth != null && resource.data.contratoId is string
+        && platformGestaoContrato(resource.data.contratoId);
     }
 
     match /gestaoMovimentos/{movimentoId} {
-      allow read: if request.auth != null;
+      allow read: if request.auth != null
+        && platformGestaoContrato(resource.data.contratoId);
       allow create: if request.auth != null && validMovimento(request.resource.data, movimentoId)
+        && platformGestaoContrato(request.resource.data.contratoId)
         && validMovimentoAutorCriacao(request.resource.data)
         && exists(/databases/$(database)/documents/gestaoProtocolos/$(request.resource.data.protocoloId))
         && get(/databases/$(database)/documents/gestaoProtocolos/$(request.resource.data.protocoloId)).data.contratoId == request.resource.data.contratoId
@@ -333,27 +400,29 @@ service cloud.firestore {
         && resource.data.autor == request.resource.data.autor
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'tipo', 'observacao', 'em', 'anexos', 'links', 'etapa', 'status', 'rodada',
-        ]);
-      allow delete: if request.auth != null;
+        ])
+        && platformGestaoContrato(resource.data.contratoId);
+      allow delete: if request.auth != null
+        && platformGestaoContrato(resource.data.contratoId);
     }
 
     match /tiposAnalise/{tipoId} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null;
+      allow read: if request.auth != null && platformModulo('configuracoes');
+      allow create, update: if request.auth != null && platformModulo('configuracoes');
       allow delete: if false;
     }
 
     match /feedbacksAprendizado/{feedbackId} {
-      allow read, create, update: if request.auth != null;
+      allow read, create, update: if request.auth != null && platformModulo('ensinar_ia');
       allow delete: if false;
     }
 
     match /goldenCases/{caseId} {
-      allow read, create, update, delete: if request.auth != null;
+      allow read, create, update, delete: if request.auth != null && platformModulo('ensinar_ia');
     }
 
     match /learningAudit/{auditId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if request.auth != null && platformModulo('ensinar_ia');
     }
 
     match /solicitacoes/{solicitacaoId}/analiseVersoes/{versaoId} {

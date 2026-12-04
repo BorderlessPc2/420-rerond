@@ -1,0 +1,119 @@
+.admin-membro-perfil-modal.gestao-modal {
+  max-width: min(640px, calc(100vw - 32px));
+}
+
+.admin-membro-perfil-error {
+  color: var(--color-danger);
+  margin: 0 0 12px;
+}
+
+.admin-membro-perfil-loading {
+  margin: 0;
+  color: var(--color-text-soft);
+}
+
+.admin-membro-perfil-header {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: 20px;
+}
+
+.admin-membro-perfil-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--color-border);
+}
+
+.admin-membro-perfil-avatar--iniciais {
+  display: grid;
+  place-items: center;
+  background: var(--color-primary-100);
+  color: var(--color-primary-900);
+  font-weight: 700;
+  font-size: 1.25rem;
+}
+
+.admin-membro-perfil-nome {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.admin-membro-perfil-email {
+  margin: 4px 0 0;
+  color: var(--color-text-soft);
+  word-break: break-all;
+}
+
+.admin-membro-perfil-meta {
+  margin: 6px 0 0;
+  font-size: .85rem;
+  color: var(--color-text-soft);
+}
+
+.admin-membro-perfil-historico h3 {
+  margin: 0 0 12px;
+  font-size: 1rem;
+}
+
+.admin-membro-perfil-vazio {
+  margin: 0;
+  font-size: .9rem;
+  color: var(--color-text-soft);
+  line-height: 1.45;
+}
+
+.admin-membro-perfil-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: min(50vh, 420px);
+  overflow-y: auto;
+}
+
+.admin-membro-perfil-timeline-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 4px;
+}
+
+.admin-membro-perfil-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-size: .72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--color-primary-50);
+  color: var(--color-primary-900);
+}
+
+.admin-membro-perfil-timeline time {
+  font-size: .78rem;
+  color: var(--color-text-soft);
+}
+
+.admin-membro-perfil-timeline-resumo {
+  margin: 0;
+  font-size: .9rem;
+  line-height: 1.4;
+}
+
+.admin-membro-perfil-timeline-detalhe {
+  margin: 4px 0 0;
+  font-size: .82rem;
+  color: var(--color-text-soft);
+  line-height: 1.35;
+}

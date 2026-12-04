@@ -1,0 +1,309 @@
+.admin-acessos {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 28px 24px 48px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.admin-acessos-header h1 { margin: 0 0 8px; font-size: 1.5rem; }
+.admin-acessos-header p { margin: 0; color: var(--color-text-soft); max-width: 52rem; line-height: 1.5; }
+.admin-acessos-error { color: var(--color-danger); margin: 12px 0; }
+.admin-acessos-success { color: var(--color-success); margin: 12px 0; }
+.admin-acessos-loading { padding: 2rem; }
+.admin-acessos-deny { padding: 2rem; }
+
+.admin-acessos-form {
+  display: grid;
+  gap: 20px;
+  margin-block: 24px;
+  padding: 22px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-acessos-form h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.admin-acessos-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.admin-acessos-field-full {
+  grid-column: 1 / -1;
+}
+
+.admin-acessos-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: .88rem;
+  font-weight: 600;
+  color: var(--color-text-soft);
+}
+
+.admin-acessos-hint-inline {
+  font-size: .78rem;
+  font-weight: 400;
+  color: var(--color-text-soft);
+  line-height: 1.35;
+}
+
+.admin-acessos-form input:not([type='checkbox']),
+.admin-acessos-form select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 1rem;
+  cursor: text;
+}
+
+.admin-acessos-form select {
+  cursor: pointer;
+}
+
+.admin-acessos-fieldset {
+  margin: 0;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-primary-50) 35%, var(--color-surface));
+  display: grid;
+  gap: 12px;
+}
+
+.admin-acessos-fieldset legend {
+  padding: 0 8px;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--color-text-soft);
+}
+
+.admin-acessos-checks {
+  display: grid;
+  gap: 10px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.admin-acessos-checks label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  font-size: .88rem;
+  font-weight: 500;
+  color: var(--color-text);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.admin-acessos-checks input[type='checkbox'] {
+  width: 1.05rem;
+  height: 1.05rem;
+  min-height: 0;
+  margin: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.admin-acessos-hint {
+  font-size: .85rem;
+  color: var(--color-text-soft);
+  margin: 0;
+  line-height: 1.45;
+}
+
+.admin-acessos-inline {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: .9rem;
+  cursor: pointer;
+}
+
+.admin-acessos-inline input[type='checkbox'] {
+  width: 1.05rem;
+  height: 1.05rem;
+  min-height: 0;
+  margin: 0;
+}
+
+.admin-acessos-form button[type='submit'] {
+  justify-self: start;
+  min-height: 42px;
+  padding: 10px 20px;
+  border: 1px solid var(--color-primary-800);
+  border-radius: var(--radius-md);
+  background: var(--color-primary-800);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-acessos-form button[type='submit']:hover {
+  background: var(--color-primary-700);
+  border-color: var(--color-primary-700);
+}
+
+.admin-acessos-form button[type='submit']:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.admin-acessos-lista-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.admin-acessos-lista-section h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.admin-acessos-busca {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 220px;
+  max-width: 360px;
+  min-width: 0;
+}
+
+.admin-acessos-busca-icon {
+  flex-shrink: 0;
+  color: var(--color-text-soft);
+}
+
+.admin-acessos-busca input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: .95rem;
+}
+
+.admin-acessos-lista-vazio {
+  margin: 8px 0 0;
+  color: var(--color-text-soft);
+  font-size: .9rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.admin-acessos-lista {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.admin-acessos-lista li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 12px;
+  align-items: stretch;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: .88rem;
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.admin-acessos-lista-main {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  margin: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.admin-acessos-lista-main:hover {
+  background: var(--color-primary-50);
+}
+
+.admin-acessos-lista-main:focus-visible {
+  outline: 2px solid var(--color-primary-600);
+  outline-offset: -2px;
+}
+
+.admin-acessos-edit {
+  align-self: center;
+  margin-right: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: .82rem;
+  cursor: pointer;
+}
+
+.admin-acessos-edit:hover {
+  background: var(--color-primary-50);
+  border-color: var(--color-primary-600);
+}
+
+@media (max-width: 720px) {
+  .admin-acessos-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-acessos-lista li {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-acessos-lista-main {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-acessos-edit {
+    margin: 0 10px 10px;
+    justify-self: start;
+  }
+}

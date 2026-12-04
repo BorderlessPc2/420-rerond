@@ -16,6 +16,8 @@ import MapaLeaflet from '../components/gestao/MapaLeaflet'
 import { classificarPrazo, resumirPrioridades, situacaoOperacional } from '../utils/gestaoPrioridades'
 import { nomeGestao } from './gestaoUi'
 import { resumoContratoGestao, tituloContratoGestao } from './gestaoContratoHelpers'
+import { gestaoContratoVisivel } from '../config/platformAcesso'
+import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import './GestaoContratos.css'
 
 import { ETAPAS_TODAS } from '../services/gestaoFluxoGrafo'
@@ -27,6 +29,7 @@ export type GestaoContext = { contrato: Contrato; protocolos: Protocolo[]; ponto
 export default function GestaoContratoDetalhe() {
   const { contratoId = '' } = useParams()
   const navigate = useNavigate()
+  const { membro, legadoSemPerfil, loading: loadingMembro } = usePlatformMember()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [contrato, setContrato] = useState<Contrato | null>(null)
@@ -58,6 +61,13 @@ export default function GestaoContratoDetalhe() {
     } catch (err) { setError(err instanceof Error ? err.message : 'Erro ao carregar contrato.') }
     finally { setLoading(false) }
   }, [contratoId])
+  useEffect(() => {
+    if (loadingMembro) return
+    if (!legadoSemPerfil && contratoId && !gestaoContratoVisivel(membro, contratoId)) {
+      navigate('/acesso-negado', { replace: true, state: { from: location.pathname } })
+    }
+  }, [contratoId, membro, legadoSemPerfil, loadingMembro, navigate, location.pathname])
+
   useEffect(() => {
     setLoading(true)
     void refresh()

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.formatarRelatorioComplementos = exports.continueAnaliseJob = exports.watchdogAnaliseJobs = exports.processAnaliseJob = exports.gerenciarFilaAnalise = exports.analisarSolicitacao = void 0;
+exports.adminPlatformMembro = exports.formatarRelatorioComplementos = exports.continueAnaliseJob = exports.watchdogAnaliseJobs = exports.processAnaliseJob = exports.gerenciarFilaAnalise = exports.analisarSolicitacao = void 0;
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
 const storage_1 = require("firebase-admin/storage");
@@ -8,6 +8,7 @@ const https_1 = require("firebase-functions/v2/https");
 const firestore_2 = require("firebase-functions/v2/firestore");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const params_1 = require("firebase-functions/params");
+const platformMembros_1 = require("./platformMembros");
 const openaiService_1 = require("./services/openaiService");
 const normasService_1 = require("./services/normasService");
 const prompts_1 = require("./config/prompts");
@@ -411,12 +412,12 @@ exports.gerenciarFilaAnalise = (0, https_1.onCall)({
             jobRef,
             solicitacaoRef,
             jobId,
-            state: staleByPolicy ? "stale" : "cancelled",
+            state: force ? "cancelled" : "stale",
             progress: 0,
             error: {
-                code: force && !staleByPolicy ? "job_cancelled" : "job_stale",
-                message: force && !staleByPolicy
-                    ? "A análise em andamento foi cancelada para permitir uma nova tentativa."
+                code: force ? "job_cancelled" : "job_stale",
+                message: force
+                    ? "Análise encerrada pelo usuário."
                     : "A análise foi interrompida por falta de atualização dentro do prazo.",
             },
         });
@@ -806,4 +807,9 @@ exports.formatarRelatorioComplementos = (0, https_1.onCall)({
         analisadoEm: updatedData.analisadoEm?.toDate?.()?.toISOString() ?? null,
     };
 });
+exports.adminPlatformMembro = (0, https_1.onCall)({
+    region: "southamerica-east1",
+    timeoutSeconds: 60,
+    memory: "256MiB",
+}, async (request) => (0, platformMembros_1.handleAdminPlatformMembro)(request));
 //# sourceMappingURL=index.js.map
