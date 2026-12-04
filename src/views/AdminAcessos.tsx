@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Search, Shield, UserPlus } from 'lucide-react'
 import AdminMembroPerfilModal from '../components/admin/AdminMembroPerfilModal'
+import ModalGestao from '../components/gestao/ModalGestao'
 import {
   PLATFORM_MODULOS,
   podeGerirMembros,
@@ -43,6 +44,8 @@ export default function AdminAcessos() {
   const [loading, setLoading] = useState(true)
   const [busca, setBusca] = useState('')
   const [perfilUid, setPerfilUid] = useState<string | null>(null)
+  const [editandoUid, setEditandoUid] = useState<string | null>(null)
+  const [formOriginal, setFormOriginal] = useState<string>('')
 
   const podeGerir = useMemo(
     () => podeGerirMembros(membro, user?.email ?? null),
@@ -120,6 +123,8 @@ export default function AdminAcessos() {
       })
       await reload()
       setForm(formVazio())
+      setEditandoUid(null)
+      setFormOriginal('')
       if (result.senhaProvisoria) {
         setNotice(
           `Conta criada. Senha provisória (copie agora): ${result.senhaProvisoria}`,
@@ -133,6 +138,15 @@ export default function AdminAcessos() {
       setSaving(false)
     }
   }
+
+  const cancelarEdicao = () => {
+    setForm(formVazio())
+    setEditandoUid(null)
+    setFormOriginal('')
+    setError('')
+  }
+
+  const formAlterado = editandoUid !== null && JSON.stringify(form) !== formOriginal
 
   if (loadingMembro || loading) {
     return <p className="admin-acessos-loading">Carregando administração…</p>
@@ -165,9 +179,20 @@ export default function AdminAcessos() {
       {error && <p className="admin-acessos-error" role="alert">{error}</p>}
       {notice && <p className="admin-acessos-success" role="status">{notice}</p>}
 
+      <ModalGestao
+        open={Boolean(editandoUid)}
+        title="Editar acesso"
+        description="Configure os dados, módulos e contratos visíveis para este perfil."
+        labelledBy="admin-editar-acesso-title"
+        describedBy="admin-editar-acesso-desc"
+        eyebrow="Acessos da plataforma"
+        modalClassName="admin-acessos-editar-modal"
+        initialFocus="close"
+        onClose={cancelarEdicao}
+      >
       <form className="admin-acessos-form" onSubmit={(e) => void salvar(e)}>
         <h2>
-          <UserPlus size={18} /> Nova conta ou atualização
+          <UserPlus size={18} /> {editandoUid ? 'Configurar perfil' : 'Nova conta'}
         </h2>
         <div className="admin-acessos-grid">
           <label>
@@ -261,10 +286,23 @@ export default function AdminAcessos() {
           Conta ativa
         </label>
 
-        <button type="submit" disabled={saving}>
-          {saving ? 'Salvando…' : 'Salvar acesso'}
-        </button>
+        {editandoUid && (
+          <p className={formAlterado ? 'admin-acessos-form-status admin-acessos-form-status--dirty' : 'admin-acessos-form-status'}>
+            {formAlterado ? 'Há alterações não salvas.' : 'Nenhuma alteração pendente.'}
+          </p>
+        )}
+        <div className="admin-acessos-form-actions">
+          {editandoUid && (
+            <button type="button" className="admin-acessos-cancelar" onClick={cancelarEdicao}>
+              Cancelar
+            </button>
+          )}
+          <button type="submit" disabled={saving}>
+            {saving ? 'Salvando…' : editandoUid ? 'Salvar alterações' : 'Salvar acesso'}
+          </button>
+        </div>
       </form>
+      </ModalGestao>
 
       <section className="admin-acessos-lista-section">
         <div className="admin-acessos-lista-toolbar">
@@ -308,7 +346,7 @@ export default function AdminAcessos() {
                   className="admin-acessos-edit"
                   onClick={(e) => {
                     e.stopPropagation()
-                    setForm({
+                    const novoForm = {
                       email: m.email,
                       displayName: m.displayName,
                       role: m.role,
@@ -316,7 +354,10 @@ export default function AdminAcessos() {
                       gestaoContratoIds: m.gestaoContratoIds,
                       ativo: m.ativo,
                       password: '',
-                    })
+                    }
+                    setForm(novoForm)
+                    setFormOriginal(JSON.stringify(novoForm))
+                    setEditandoUid(m.uid)
                   }}
                 >
                   Editar

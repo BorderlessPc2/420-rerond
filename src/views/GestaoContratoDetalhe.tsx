@@ -13,7 +13,7 @@ import SelectDropdown from '../components/ui/selectDropdown'
 import GestaoLoadingSkeleton from '../components/gestao/GestaoLoadingSkeleton'
 import InputDataGestao from '../components/gestao/InputDataGestao'
 import MapaLeaflet from '../components/gestao/MapaLeaflet'
-import { classificarPrazo, resumirPrioridades, situacaoOperacional } from '../utils/gestaoPrioridades'
+import { classificarPrazo, situacaoOperacional } from '../utils/gestaoPrioridades'
 import { nomeGestao } from './gestaoUi'
 import { resumoContratoGestao, tituloContratoGestao } from './gestaoContratoHelpers'
 import { gestaoContratoVisivel } from '../config/platformAcesso'
@@ -123,7 +123,6 @@ export default function GestaoContratoDetalhe() {
     ])
     return [...ids].sort()
   }, [protocolos, contrato?.statusPersonalizados])
-  const prioridades = resumirPrioridades(filtrado.protocolos)
   const situacao = situacaoOperacional(totals)
   const percentualNoPrazo = totals.protocolos ? Math.max(0, Math.round(((totals.protocolos - totals.atrasados) / totals.protocolos) * 100)) : 0
   if (!contrato) return error ? <div className="gestao-page"><Link to="/gestao-contratos">Voltar aos contratos</Link><p role="alert">{error}</p></div> : <div className="gestao-page"><GestaoLoadingSkeleton variant="detalhe" label="Carregando contrato" /></div>
@@ -178,30 +177,16 @@ export default function GestaoContratoDetalhe() {
       </div>
       <p className="gestao-overview-live" aria-live="polite">{totals.protocolos} protocolos · {totals.pontos} pontos{dashboard.pontosSemProtocolo ? ` · ${dashboard.pontosSemProtocolo} sem protocolo` : ''}</p>
     </section>
-    <section className="gestao-health" aria-labelledby="gestao-health-title">
-      <header className="gestao-health-heading"><span className="gestao-eyebrow">Visão do recorte</span><h2 id="gestao-health-title">Situação operacional</h2></header>
-      <div className="gestao-health-content">
-        <div className="gestao-health-summary">
-          <div className="gestao-health-main">
-            <div><h3>{situacao.titulo}</h3><p>{situacao.descricao}</p></div>
-            <div className="gestao-health-ring" style={{ '--gestao-progress': `${percentualNoPrazo}%` } as React.CSSProperties}><strong>{totals.protocolos ? `${percentualNoPrazo}%` : '—'}</strong><span>{totals.protocolos ? 'no prazo' : 'sem dados'}</span></div>
-          </div>
-          <div className="gestao-health-stats">
-            <div className="gestao-health-stat"><span>Protocolos</span><strong>{totals.protocolos}</strong><small>{totals.paralisados} {totals.paralisados === 1 ? 'paralisado' : 'paralisados'}</small></div>
-            <div className="gestao-health-stat"><span>Pontos</span><strong>{totals.pontos}</strong><small>{totals.realizados} realizados</small></div>
-            <div className="gestao-health-stat gestao-health-stat-success"><span>Entregas</span><strong>{dashboard.previstoRealizado.realizado}</strong><small>{dashboard.previstoRealizado.previsto} previstas</small></div>
-          </div>
-        </div>
-        <div className="gestao-attention">
-          <h3>Pendências que exigem acompanhamento</h3>
-          <p>Protocolos deste recorte. Um protocolo pode aparecer em mais de uma categoria.</p>
-          <div className="gestao-attention-items">
-            <div className="gestao-attention-item gestao-attention-item-urgent"><strong>{totals.atrasados}</strong><span>com prazo vencido</span></div>
-            <div className="gestao-attention-item"><strong>{prioridades.emCorrecao}</strong><span>em correção</span></div>
-            <div className="gestao-attention-item"><strong>{prioridades.aguardandoTerceiros}</strong><span>aguardando terceiros</span></div>
-            <div className="gestao-attention-item"><strong>{prioridades.proximos}</strong><span>com entrega em até 7 dias</span></div>
-          </div>
-        </div>
+    <section className="gestao-health" aria-label="Saúde operacional do contrato">
+      <div className="gestao-health-main">
+        <div><span className="gestao-eyebrow">Saúde operacional</span><h2>{totals.atrasados ? 'Atenção necessária' : totals.protocolos ? 'Operação sob controle' : 'Pronto para começar'}</h2><p>{situacao.descricao}</p></div>
+        <div className="gestao-health-ring" style={{ '--gestao-progress': `${percentualNoPrazo}%` } as React.CSSProperties}><strong>{totals.protocolos ? `${percentualNoPrazo}%` : '0%'}</strong><span>em dia</span></div>
+      </div>
+      <div className="gestao-health-stats">
+        <div className="gestao-health-stat"><span>Protocolos</span><strong>{totals.protocolos}</strong><small>{totals.paralisados} paralisados</small></div>
+        <div className="gestao-health-stat"><span>Pontos</span><strong>{totals.pontos}</strong><small>{totals.realizados} realizados</small></div>
+        <div className="gestao-health-stat gestao-health-stat-success"><span>Entregas</span><strong>{dashboard.previstoRealizado.realizado}</strong><small>{dashboard.previstoRealizado.previsto} previstas</small></div>
+        <div className={`gestao-health-stat ${totals.atrasados ? 'gestao-health-stat-danger' : 'gestao-health-stat-success'}`}><span>Prazo</span><strong>{totals.atrasados}</strong><small>{totals.atrasados ? 'em atraso' : 'sem atrasos'}</small></div>
       </div>
     </section>
     <section className="gestao-dashboard-tools">
