@@ -2,7 +2,7 @@
 
 **Data:** 07/12/2026  
 **Projeto:** 420-rerond  
-**Branch:** `main`  
+**Branch:** `main` (commit `eff7097`)  
 **Aplicação:** https://rerond-c747b.web.app  
 **Firebase project:** `rerond-c747b` (região das callables: `southamerica-east1`)  
 **Specs de referência:**
@@ -283,4 +283,4 @@ src/views/MetricasIA.tsx
 
 ---
 
-*Documento gerado para registro interno e handoff. Atualizar a seção 7 com o hash do commit após o push desta entrega.*
+*Documento gerado para registro interno e handoff — commit `eff7097`.*
