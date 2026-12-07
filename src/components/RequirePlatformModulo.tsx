@@ -2,6 +2,7 @@ import { Navigate, useLocation } from 'react-router-dom'
 import { temModulo, type PlatformModuloId } from '../config/platformAcesso'
 import { useAuth } from '../auth/AuthProvider'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
+import ModuloLoadingSkeleton from './loading/ModuloLoadingSkeleton'
 
 export default function RequirePlatformModulo({
   modulo,
@@ -15,11 +16,7 @@ export default function RequirePlatformModulo({
   const { membro, legadoSemPerfil, loading } = usePlatformMember()
 
   if (loading) {
-    return (
-      <div className="auth-loading-screen">
-        <p>Carregando permissões…</p>
-      </div>
-    )
+    return <ModuloLoadingSkeleton variant="sessao" label="Carregando permissões" />
   }
 
   if (legadoSemPerfil || temModulo(membro, modulo, user?.email)) {

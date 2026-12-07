@@ -12,11 +12,13 @@ import {
   ShieldCheck,
   Target,
 } from 'lucide-react'
-import type { SolicitacaoWithFiles } from '../models/Solicitacao'
 import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
 import { listFeedbacks } from '../services/feedback/feedbackService'
 import { listGoldenCases } from '../services/goldenCase/goldenCaseService'
-import { getAllSolicitacoes } from '../services/solicitacao/solicitacaoService'
+import {
+  getSolicitacoesListaTodas,
+  type SolicitacaoListaItem,
+} from '../services/solicitacao/solicitacaoService'
 import './MetricasIA.css'
 
 type TipoMetricas = {
@@ -44,8 +46,8 @@ type TipoMetricas = {
   complementosHumanos: number
 }
 
-const tipoDaSolicitacao = (s: SolicitacaoWithFiles) =>
-  s.tipoAnaliseIdUsado || s.tipoAnaliseId || 'sem-tipo'
+const tipoDaSolicitacao = (s: SolicitacaoListaItem) =>
+  s.tipoAnaliseId || s.tipoRelatorio || 'sem-tipo'
 
 const formatMs = (ms: number) => {
   if (!ms) return '-'
@@ -122,7 +124,7 @@ const downloadCsv = (rows: TipoMetricas[]) => {
 }
 
 export default function MetricasIA() {
-  const [solicitacoes, setSolicitacoes] = useState<SolicitacaoWithFiles[]>([])
+  const [solicitacoes, setSolicitacoes] = useState<SolicitacaoListaItem[]>([])
   const [feedbacks, setFeedbacks] = useState<Awaited<ReturnType<typeof listFeedbacks>>>([])
   const [goldens, setGoldens] = useState<Awaited<ReturnType<typeof listGoldenCases>>>([])
   const [loading, setLoading] = useState(true)
@@ -134,7 +136,7 @@ export default function MetricasIA() {
         setLoading(true)
         setError(null)
         const [sol, fb, gc] = await Promise.all([
-          getAllSolicitacoes(),
+          getSolicitacoesListaTodas({ pageSize: 50, includeMetricasFields: true }),
           listFeedbacks(),
           listGoldenCases({ includeInactive: true }),
         ])
@@ -162,9 +164,9 @@ export default function MetricasIA() {
         const comTelemetry = porTipo.filter((s) => s.analiseTelemetry)
         const comScore = porTipo.filter((s) => s.assertividadeScore)
         const comEvidencia = porTipo.filter((s) => s.evidenceVerification)
-        const sum = (selector: (s: SolicitacaoWithFiles) => number | undefined | null) =>
+        const sum = (selector: (s: SolicitacaoListaItem) => number | undefined | null) =>
           comTelemetry.reduce((acc, s) => acc + (selector(s) ?? 0), 0)
-        const avg = (selector: (s: SolicitacaoWithFiles) => number | undefined | null) =>
+        const avg = (selector: (s: SolicitacaoListaItem) => number | undefined | null) =>
           comTelemetry.length ? sum(selector) / comTelemetry.length : 0
         const falhas = porTipo.filter((s) => s.analiseJobStatus === 'failed' || s.analiseErroCodigo)
         const falhaCodigo = (code: string) =>

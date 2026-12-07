@@ -1,0 +1,321 @@
+.mod-skel-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.mod-skel-root {
+  position: relative;
+}
+
+.mod-skel-root[aria-busy='true'] {
+  pointer-events: none;
+}
+
+.mod-skel {
+  display: block;
+  border-radius: 8px;
+  background: linear-gradient(100deg, #e5e7eb 18%, #f9fafb 42%, #e5e7eb 64%);
+  background-size: 220% 100%;
+  animation: mod-skel-shimmer 1.15s ease-in-out infinite;
+}
+
+@keyframes mod-skel-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* Gestão (estilos faltantes do GestaoLoadingSkeleton) */
+.gestao-loading {
+  display: grid;
+  gap: 14px;
+  margin-block-start: 8px;
+}
+
+.gestao-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.gestao-skeleton {
+  display: block;
+  border-radius: 10px;
+  background: linear-gradient(100deg, #e4edf1 20%, #f8fbfc 42%, #e4edf1 64%);
+  background-size: 220% 100%;
+  animation: mod-skel-shimmer 1.15s ease-in-out infinite;
+}
+
+.gestao-skeleton-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.gestao-skeleton-card {
+  block-size: 148px;
+}
+
+.gestao-skeleton-filter {
+  block-size: 44px;
+  max-inline-size: 420px;
+}
+
+.gestao-skeleton-list {
+  block-size: 56px;
+}
+
+.gestao-skeleton-planning {
+  block-size: 120px;
+}
+
+.gestao-skeleton-map {
+  block-size: min(420px, 55vh);
+  border-radius: 12px;
+}
+
+.gestao-skeleton-title {
+  block-size: 28px;
+  max-inline-size: 280px;
+}
+
+.gestao-skeleton-line {
+  block-size: 14px;
+  max-inline-size: 70%;
+}
+
+/* Dashboard */
+.mod-skel-dash-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-block-end: 24px;
+}
+
+.mod-skel-dash-title {
+  block-size: 34px;
+  inline-size: min(200px, 50%);
+  border-radius: 10px;
+}
+
+.mod-skel-dash-sub {
+  block-size: 16px;
+  inline-size: min(320px, 75%);
+  margin-block-start: 10px;
+  border-radius: 6px;
+}
+
+.mod-skel-dash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.mod-skel-dash-btn {
+  inline-size: 172px;
+  block-size: 44px;
+}
+
+.mod-skel-dash-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 16px;
+  margin-block-end: 24px;
+}
+
+.mod-skel-dash-card {
+  block-size: 96px;
+  border-radius: 12px;
+}
+
+.mod-skel-dash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px;
+}
+
+.mod-skel-dash-panel {
+  block-size: 240px;
+  border-radius: 14px;
+}
+
+/* Tabela (clientes) */
+.mod-skel-table-wrap {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.mod-skel-table-head,
+.mod-skel-table-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.2fr 0.7fr 48px;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 18px;
+}
+
+.mod-skel-table-head {
+  border-block-end: 1px solid #f3f4f6;
+  background: #fafafa;
+}
+
+.mod-skel-table-row + .mod-skel-table-row {
+  border-block-start: 1px solid #f3f4f6;
+}
+
+.mod-skel-cell {
+  block-size: 14px;
+  border-radius: 6px;
+}
+
+.mod-skel-cell.wide {
+  block-size: 18px;
+  max-inline-size: 88%;
+}
+
+/* Grid (processos) */
+.mod-skel-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.mod-skel-process-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 18px;
+  display: grid;
+  gap: 10px;
+  background: #fff;
+}
+
+/* Detalhe processo */
+.mod-skel-back {
+  inline-size: 160px;
+  block-size: 18px;
+  margin-block-end: 16px;
+}
+
+.mod-skel-det-panel {
+  block-size: 200px;
+  border-radius: 12px;
+  margin-block-start: 20px;
+}
+
+/* Admin acessos */
+.mod-skel-admin-header {
+  display: grid;
+  gap: 12px;
+  margin-block-end: 28px;
+}
+
+.mod-skel-admin-list {
+  display: grid;
+  gap: 10px;
+}
+
+.mod-skel-admin-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.mod-skel-admin-main {
+  display: grid;
+  gap: 8px;
+}
+
+/* Hub com abas (configurações) */
+.mod-skel-hub-header {
+  display: grid;
+  gap: 10px;
+  margin-block-end: 18px;
+}
+
+.mod-skel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-end: 18px;
+}
+
+.mod-skel-tab {
+  inline-size: 108px;
+  block-size: 36px;
+  border-radius: 999px;
+}
+
+.mod-skel-hub-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 22px;
+  display: grid;
+  gap: 14px;
+  background: #fff;
+}
+
+.mod-skel-field {
+  block-size: 44px;
+}
+
+/* Ensinar IA */
+.mod-skel-ensinar-hero {
+  block-size: min(220px, 32vh);
+  border-radius: 16px;
+  margin-block-end: 16px;
+}
+
+.mod-skel-ensinar-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+  margin-block-end: 20px;
+}
+
+.mod-skel-ensinar-stat {
+  block-size: 88px;
+  border-radius: 12px;
+}
+
+/* Sessão / auth */
+.mod-skel-sessao {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  padding: 24px;
+}
+
+.mod-skel-sessao-card {
+  inline-size: min(280px, 90vw);
+  block-size: 120px;
+  border-radius: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mod-skel,
+  .gestao-skeleton {
+    animation: none;
+    background: #e5e7eb;
+  }
+
+  .gestao-skeleton {
+    background: #e4edf1;
+  }
+}

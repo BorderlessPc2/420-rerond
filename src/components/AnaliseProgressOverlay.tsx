@@ -219,7 +219,7 @@ export default function AnaliseProgressOverlay({
 
       const idx = STAGES.findIndex((s) => next < s.targetPercent)
       setSimulatedStageIndex(idx === -1 ? STAGES.length - 1 : Math.max(0, idx))
-    }, 200)
+    }, 500)
 
     return () => window.clearInterval(timer)
   }, [active, usesRealJob])

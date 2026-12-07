@@ -1,4 +1,4 @@
-import { getAuth } from "firebase-admin/auth";
+import { getAuth, type Auth, type UserRecord } from "firebase-admin/auth";
 import {
   type DocumentData,
   FieldValue,
@@ -7,41 +7,30 @@ import {
   type QueryDocumentSnapshot,
 } from "firebase-admin/firestore";
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
-import { randomBytes } from "node:crypto";
+import {
+  MSG_CADASTRO_INCOMPLETO,
+  MSG_CONTA_SEM_PERFIL,
+  MSG_EMAIL_EM_USO,
+  MSG_NAO_ENCONTRADO,
+  MSG_SALVAR,
+  MSG_SUPER_ADMIN,
+  MSG_UID,
+  ValidacaoAcessoError,
+  type AcessoInformado,
+  type AcessoNormalizado,
+  emailValido,
+  gerarSenhaProvisoria,
+  mensagemErroAuth,
+  normalizarEmail,
+  validarAtualizacao,
+  validarCriacao,
+  validarSenhaNova,
+} from "./platformMembrosValidacao";
 
 const COLLECTION = "platformMembros";
 const AUDITORIA = "platformAuditoria";
 
 const BOOTSTRAP_SUPER_ADMIN_EMAILS = ["borderlessrerond@gmail.com"];
-
-const MODULOS_VALIDOS = new Set([
-  "dashboard",
-  "gestao_contratos",
-  "solicitacoes",
-  "nova_solicitacao",
-  "clientes",
-  "processos",
-  "ensinar_ia",
-  "metricas_ia",
-  "configuracoes",
-  "concessionarias",
-]);
-
-const ROLES_VALIDOS = new Set(["super_admin", "admin", "membro"]);
-
-export type UpsertMembroInput = {
-  email: string;
-  displayName: string;
-  role: string;
-  modulos: string[];
-  gestaoContratoIds: string[];
-  ativo: boolean;
-  password?: string;
-};
-
-function normalizarEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
 
 async function carregarMembro(uid: string) {
   const snap = await getFirestore().collection(COLLECTION).doc(uid).get();
@@ -63,44 +52,64 @@ export async function assertPodeGerirMembros(request: CallableRequest) {
   throw new HttpsError("permission-denied", "Sem permissão para gerir acessos.");
 }
 
-function senhaProvisoria(): string {
-  return `Rx${randomBytes(9).toString("base64url")}!`;
+/**
+ * Espelha o acesso de leitura a `solicitacoes` nas rules:
+ * legado (sem doc), admin/super, ou módulo em `modulos`.
+ * Callers de lista leve: Solicitações, Dashboard e Métricas.
+ */
+export async function assertPodeLerListaSolicitacoes(
+  request: CallableRequest,
+  extras: string[] = [],
+) {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
+  }
+  const email = normalizarEmail(request.auth.token.email ?? "");
+  if (BOOTSTRAP_SUPER_ADMIN_EMAILS.includes(email)) {
+    return { uid: request.auth.uid, email };
+  }
+  const membro = await carregarMembro(request.auth.uid);
+  if (!membro) {
+    return { uid: request.auth.uid, email };
+  }
+  if (membro.ativo === false) {
+    throw new HttpsError("permission-denied", "Conta inativa.");
+  }
+  if (membro.role === "super_admin" || membro.role === "admin") {
+    return { uid: request.auth.uid, email };
+  }
+  const modulos = Array.isArray(membro.modulos) ? membro.modulos.map(String) : [];
+  const permitidos = new Set(["solicitacoes", "dashboard", "metricas_ia", ...extras]);
+  if (modulos.some((mod) => permitidos.has(mod))) {
+    return { uid: request.auth.uid, email };
+  }
+  throw new HttpsError("permission-denied", "Sem permissão para acessar solicitações.");
 }
 
-function validarUpsert(input: UpsertMembroInput): UpsertMembroInput {
-  const email = normalizarEmail(input.email);
-  if (!email.includes("@")) {
-    throw new HttpsError("invalid-argument", "E-mail inválido.");
+function codigoAuth(err: unknown): string {
+  if (typeof err === "object" && err && "code" in err) {
+    return String((err as { code: string }).code);
   }
-  const displayName = String(input.displayName ?? "").trim().slice(0, 120);
-  if (!displayName) {
-    throw new HttpsError("invalid-argument", "Informe o nome.");
+  return "";
+}
+
+function httpsDeAuth(err: unknown): HttpsError {
+  if (err instanceof HttpsError) return err;
+  if (err instanceof ValidacaoAcessoError) {
+    return new HttpsError("invalid-argument", err.message);
   }
-  const role = String(input.role ?? "membro");
-  if (!ROLES_VALIDOS.has(role)) {
-    throw new HttpsError("invalid-argument", "Perfil inválido.");
+  const mapeado = mensagemErroAuth(codigoAuth(err));
+  if (mapeado) return new HttpsError(mapeado.status, mapeado.message);
+  return new HttpsError("internal", MSG_SALVAR);
+}
+
+async function buscarPorEmail(auth: Auth, email: string): Promise<UserRecord | null> {
+  try {
+    return await auth.getUserByEmail(email);
+  } catch (err) {
+    if (codigoAuth(err) === "auth/user-not-found") return null;
+    throw httpsDeAuth(err);
   }
-  const modulos = Array.isArray(input.modulos)
-    ? [...new Set(input.modulos.map((m) => String(m).trim()).filter((m) => MODULOS_VALIDOS.has(m)))]
-    : [];
-  const gestaoContratoIds = Array.isArray(input.gestaoContratoIds)
-    ? [...new Set(input.gestaoContratoIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 80))]
-    : [];
-  if (role === "membro" && modulos.includes("gestao_contratos") && gestaoContratoIds.length === 0) {
-    throw new HttpsError(
-      "invalid-argument",
-      "Selecione pelo menos um contrato para gestão restrita.",
-    );
-  }
-  return {
-    email,
-    displayName,
-    role,
-    modulos,
-    gestaoContratoIds,
-    ativo: input.ativo !== false,
-    password: input.password?.trim() || undefined,
-  };
 }
 
 async function sincronizarClaims(uid: string, role: string) {
@@ -212,13 +221,102 @@ function actorRotulo(request: CallableRequest, email: string): string {
   return name || email;
 }
 
-export async function handleAdminPlatformMembro(
-  request: CallableRequest<{ action: string; payload?: UpsertMembroInput | { uid?: string } }>,
+function listasEfetivas(
+  input: AcessoNormalizado,
+  existente: DocumentData | undefined,
+): { modulos: string[]; gestaoContratoIds: string[] } {
+  if (input.role === "membro") {
+    return { modulos: input.modulos, gestaoContratoIds: input.gestaoContratoIds };
+  }
+  return {
+    modulos: Array.isArray(existente?.modulos) ? existente.modulos : [],
+    gestaoContratoIds: Array.isArray(existente?.gestaoContratoIds) ? existente.gestaoContratoIds : [],
+  };
+}
+
+async function gravarPerfilNovo(
+  db: Firestore,
+  auth: Auth,
+  uid: string,
+  input: AcessoNormalizado,
+  criadoPor: string,
+  criadoAgora: boolean,
 ) {
-  const actor = await assertPodeGerirMembros(request);
+  try {
+    await db.collection(COLLECTION).doc(uid).set({
+      email: input.email,
+      displayName: input.displayName,
+      role: input.role,
+      modulos: input.modulos,
+      gestaoContratoIds: input.gestaoContratoIds,
+      ativo: input.ativo,
+      trocarSenha: true,
+      criadoEm: FieldValue.serverTimestamp(),
+      atualizadoEm: FieldValue.serverTimestamp(),
+      criadoPor,
+    });
+  } catch (err) {
+    if (!criadoAgora) throw httpsDeAuth(err);
+    try {
+      await auth.deleteUser(uid);
+    } catch {
+      throw new HttpsError("internal", MSG_CONTA_SEM_PERFIL);
+    }
+    throw new HttpsError("internal", MSG_CADASTRO_INCOMPLETO);
+  }
+}
+
+export async function handleAdminPlatformMembro(
+  request: CallableRequest<{ action: string; payload?: AcessoInformado }>,
+) {
   const action = String(request.data?.action ?? "").trim();
   const db = getFirestore();
   const auth = getAuth();
+
+  if (action === "confirmarTrocaSenha") {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
+    }
+    let senha: string;
+    try {
+      senha = validarSenhaNova(request.data?.payload?.password);
+    } catch (err) {
+      throw httpsDeAuth(err);
+    }
+    const uid = request.auth.uid;
+    const ref = db.collection(COLLECTION).doc(uid);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      throw new HttpsError("failed-precondition", MSG_SALVAR);
+    }
+    try {
+      await auth.updateUser(uid, { password: senha });
+    } catch (err) {
+      throw httpsDeAuth(err);
+    }
+    const dados = snap.data() ?? {};
+    await ref.set({
+      trocarSenha: false,
+      atualizadoEm: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    try {
+      await registrarAuditoria(db, {
+        tipo: "senha_trocada",
+        resumo: "Senha definida no primeiro acesso",
+        alvoUid: uid,
+        alvoEmail: normalizarEmail(String(dados.email ?? request.auth.token.email ?? "")),
+        alvoNome: String(dados.displayName ?? ""),
+        actorUid: uid,
+        actorEmail: normalizarEmail(String(request.auth.token.email ?? dados.email ?? "")),
+        actorNome: String(dados.displayName ?? request.auth.token.name ?? ""),
+      });
+    } catch (err) {
+      console.error("auditoria senha_trocada", err);
+    }
+    return { ok: true as const };
+  }
+
+  const actor = await assertPodeGerirMembros(request);
 
   if (action === "bootstrapSelf") {
     const email = actor.email;
@@ -298,80 +396,195 @@ export async function handleAdminPlatformMembro(
     };
   }
 
-  if (action === "upsert") {
-    const input = validarUpsert(request.data?.payload as UpsertMembroInput);
-    if (input.role === "super_admin" && !BOOTSTRAP_SUPER_ADMIN_EMAILS.includes(actor.email)) {
+  if (action === "checarEmail") {
+    const email = normalizarEmail(String(request.data?.payload?.email ?? ""));
+    if (!emailValido(email)) {
+      throw new HttpsError("invalid-argument", "E-mail inválido.");
+    }
+    const bruto = request.data?.payload as (AcessoInformado & { ignorarUid?: string }) | undefined;
+    const ignorarUid = String(bruto?.ignorarUid ?? bruto?.uid ?? "").trim();
+    const existente = await buscarPorEmail(auth, email);
+    return { existe: Boolean(existente && existente.uid !== ignorarUid) };
+  }
+
+  if (action === "create") {
+    let input: AcessoNormalizado;
+    try {
+      input = validarCriacao(request.data?.payload ?? {});
+    } catch (err) {
+      throw httpsDeAuth(err);
+    }
+    const senha = input.password ?? gerarSenhaProvisoria();
+    const existente = await buscarPorEmail(auth, input.email);
+    let uid: string;
+    let criadoAgora = false;
+    if (existente) {
+      const snap = await db.collection(COLLECTION).doc(existente.uid).get();
+      if (snap.exists) {
+        throw new HttpsError("already-exists", MSG_EMAIL_EM_USO);
+      }
+      uid = existente.uid;
+      try {
+        await auth.updateUser(uid, {
+          displayName: input.displayName,
+          password: senha,
+          disabled: !input.ativo,
+          emailVerified: true,
+        });
+      } catch (err) {
+        throw httpsDeAuth(err);
+      }
+    } else {
+      try {
+        const criado = await auth.createUser({
+          email: input.email,
+          password: senha,
+          displayName: input.displayName,
+          emailVerified: true,
+          disabled: !input.ativo,
+        });
+        uid = criado.uid;
+        criadoAgora = true;
+      } catch (err) {
+        throw httpsDeAuth(err);
+      }
+    }
+
+    await gravarPerfilNovo(db, auth, uid, input, actor.uid, criadoAgora);
+    try {
+      await sincronizarClaims(uid, input.role);
+    } catch (err) {
+      console.error("claims acesso", err);
+    }
+    try {
+      await registrarAuditoria(db, {
+        tipo: "acesso_criado",
+        resumo: `Conta criada com perfil ${input.role}`,
+        alvoUid: uid,
+        alvoEmail: input.email,
+        alvoNome: input.displayName,
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        actorNome: actorRotulo(request, actor.email),
+        detalhes: {
+          antes: null,
+          depois: snapshotAcesso({
+            role: input.role,
+            modulos: input.modulos,
+            gestaoContratoIds: input.gestaoContratoIds,
+            ativo: input.ativo,
+            displayName: input.displayName,
+            email: input.email,
+          }),
+        },
+      });
+    } catch (err) {
+      console.error("auditoria acesso_criado", err);
+    }
+    return { ok: true as const, uid, senhaProvisoria: senha, created: true as const };
+  }
+
+  if (action === "update") {
+    const payload = request.data?.payload ?? {};
+    const uidPedido = String(payload.uid ?? "").trim();
+    if (!uidPedido) {
+      throw new HttpsError("invalid-argument", MSG_UID);
+    }
+    const previa = await db.collection(COLLECTION).doc(uidPedido).get();
+    const papelAtual = String(previa.data()?.role ?? "");
+    if (papelAtual === "super_admin" && String(payload.role ?? "") !== "super_admin") {
+      throw new HttpsError("permission-denied", MSG_SUPER_ADMIN);
+    }
+    let input: AcessoNormalizado & { uid: string };
+    try {
+      input = validarAtualizacao(payload);
+    } catch (err) {
+      throw httpsDeAuth(err);
+    }
+    if (input.role === "super_admin" && papelAtual !== "super_admin" && !BOOTSTRAP_SUPER_ADMIN_EMAILS.includes(actor.email)) {
       throw new HttpsError("permission-denied", "Apenas bootstrap pode criar super_admin.");
     }
 
-    let user = await auth.getUserByEmail(input.email).catch(() => null);
-    let senhaGerada: string | undefined;
-    if (!user) {
-      senhaGerada = input.password || senhaProvisoria();
-      user = await auth.createUser({
+    let authUser: UserRecord;
+    try {
+      authUser = await auth.getUser(input.uid);
+    } catch (err) {
+      if (codigoAuth(err) === "auth/user-not-found") {
+        throw new HttpsError("not-found", MSG_NAO_ENCONTRADO);
+      }
+      throw httpsDeAuth(err);
+    }
+
+    const membroRef = db.collection(COLLECTION).doc(input.uid);
+    const membroSnap = await membroRef.get();
+    const antes = snapshotAcesso(membroSnap.data());
+    const emailAtual = normalizarEmail(authUser.email ?? "");
+    if (input.email !== emailAtual) {
+      const outro = await buscarPorEmail(auth, input.email);
+      if (outro && outro.uid !== input.uid) {
+        throw new HttpsError("already-exists", MSG_EMAIL_EM_USO);
+      }
+    }
+
+    const estavaAtivo = membroSnap.exists ? membroSnap.data()?.ativo !== false : !authUser.disabled;
+    try {
+      await auth.updateUser(input.uid, {
+        displayName: input.displayName,
         email: input.email,
-        password: senhaGerada,
-        displayName: input.displayName,
         emailVerified: true,
-      });
-    } else {
-      await auth.updateUser(user.uid, {
-        displayName: input.displayName,
         disabled: !input.ativo,
         ...(input.password ? { password: input.password } : {}),
       });
+    } catch (err) {
+      throw httpsDeAuth(err);
+    }
+    if (estavaAtivo && !input.ativo) {
+      await auth.revokeRefreshTokens(input.uid);
     }
 
-    const membroRef = db.collection(COLLECTION).doc(user.uid);
-    const membroSnap = await membroRef.get();
-    const antes = snapshotAcesso(membroSnap.data());
-    const primeiroRegistro = !membroSnap.exists;
-    await membroRef.set(
-      {
-        email: input.email,
-        displayName: input.displayName,
-        role: input.role,
-        modulos: input.modulos,
-        gestaoContratoIds: input.gestaoContratoIds,
-        ativo: input.ativo,
-        atualizadoEm: FieldValue.serverTimestamp(),
-        criadoPor: actor.uid,
-        ...(!membroSnap.exists ? { criadoEm: FieldValue.serverTimestamp() } : {}),
-      },
-      { merge: true },
-    );
-
-    await sincronizarClaims(user.uid, input.role);
-
-    const depois = snapshotAcesso({
-      role: input.role,
-      modulos: input.modulos,
-      gestaoContratoIds: input.gestaoContratoIds,
-      ativo: input.ativo,
-      displayName: input.displayName,
+    const listas = listasEfetivas(input, membroSnap.data());
+    await membroRef.set({
       email: input.email,
-    });
-    const actorNome = actorRotulo(request, actor.email);
-    await registrarAuditoria(db, {
-      tipo: primeiroRegistro ? "acesso_criado" : "acesso_atualizado",
-      resumo: primeiroRegistro
-        ? `Conta criada com perfil ${input.role}`
-        : `Permissões atualizadas (perfil ${input.role})`,
-      alvoUid: user.uid,
-      alvoEmail: input.email,
-      alvoNome: input.displayName,
-      actorUid: actor.uid,
-      actorEmail: actor.email,
-      actorNome,
-      detalhes: { antes, depois },
-    });
+      displayName: input.displayName,
+      role: input.role,
+      modulos: listas.modulos,
+      gestaoContratoIds: listas.gestaoContratoIds,
+      ativo: input.ativo,
+      atualizadoEm: FieldValue.serverTimestamp(),
+      ...(input.password ? { trocarSenha: true } : {}),
+    }, { merge: true });
 
-    return {
-      ok: true,
-      uid: user.uid,
-      senhaProvisoria: senhaGerada,
-      created: Boolean(senhaGerada),
-    };
+    try {
+      await sincronizarClaims(input.uid, input.role);
+    } catch (err) {
+      console.error("claims acesso", err);
+    }
+    try {
+      await registrarAuditoria(db, {
+        tipo: "acesso_atualizado",
+        resumo: `Permissões atualizadas (perfil ${input.role})`,
+        alvoUid: input.uid,
+        alvoEmail: input.email,
+        alvoNome: input.displayName,
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        actorNome: actorRotulo(request, actor.email),
+        detalhes: {
+          antes,
+          depois: snapshotAcesso({
+            role: input.role,
+            modulos: listas.modulos,
+            gestaoContratoIds: listas.gestaoContratoIds,
+            ativo: input.ativo,
+            displayName: input.displayName,
+            email: input.email,
+          }),
+        },
+      });
+    } catch (err) {
+      console.error("auditoria acesso_atualizado", err);
+    }
+    return { ok: true as const, uid: input.uid, senhaDefinida: Boolean(input.password) };
   }
 
   throw new HttpsError("invalid-argument", "Ação inválida.");

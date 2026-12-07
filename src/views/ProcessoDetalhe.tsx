@@ -8,6 +8,7 @@ import {
   listSolicitacoesByProcesso,
 } from '../services/processo/processoService'
 import { Button, Typography } from '../components/ui'
+import ModuloLoadingSkeleton from '../components/loading/ModuloLoadingSkeleton'
 import './Processos.css'
 
 type RevisaoItem = {
@@ -104,7 +105,7 @@ export default function ProcessoDetalhe() {
   }
 
   if (loading) {
-    return <div className="processos-page"><div className="processos-empty">Carregando...</div></div>
+    return <ModuloLoadingSkeleton variant="detalhe" label="Carregando processo" />
   }
 
   if (error || !processo) {

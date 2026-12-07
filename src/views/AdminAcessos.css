@@ -336,6 +336,111 @@
   border-color: var(--color-primary-600);
 }
 
+.admin-acessos-campo-erro {
+  color: var(--color-danger);
+  font-size: .8rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.admin-acessos-papel-fixo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  font-size: .88rem;
+  font-weight: 600;
+  color: var(--color-text-soft);
+}
+
+.admin-acessos-papel-fixo strong {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  color: var(--color-text);
+  font-size: 1rem;
+}
+
+.admin-acessos-senha-linha {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.admin-acessos-form .admin-acessos-senha-linha input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.admin-acessos-mostrar-senha,
+.admin-acessos-concluir,
+.admin-acessos-descartar {
+  min-height: 42px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-acessos-mostrar-senha,
+.admin-acessos-descartar {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.admin-acessos-concluir {
+  border: 1px solid var(--color-primary-800);
+  background: var(--color-primary-800);
+  color: #fff;
+}
+
+.admin-acessos-descarte,
+.admin-acessos-senha-final {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-acessos-descarte {
+  grid-template-columns: 1fr 1fr;
+}
+
+.admin-acessos-senha-final label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: .88rem;
+  font-weight: 600;
+  color: var(--color-text-soft);
+}
+
+.admin-acessos-senha-final input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: 1rem;
+  color: var(--color-text);
+}
+
+.admin-acessos-inativa {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 14%, transparent);
+  vertical-align: middle;
+}
+
 @media (max-width: 720px) {
   .admin-acessos-grid {
     grid-template-columns: 1fr;

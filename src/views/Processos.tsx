@@ -8,6 +8,7 @@ import { listClientes } from '../services/cliente/clienteService'
 import { createProcesso, isProcessosMockMode, listProcessos } from '../services/processo/processoService'
 import { Button, Input, Typography } from '../components/ui'
 import { useOverlayDismiss } from '../hooks/useOverlayDismiss'
+import ModuloLoadingSkeleton from '../components/loading/ModuloLoadingSkeleton'
 import './Processos.css'
 
 export default function Processos() {
@@ -133,7 +134,7 @@ export default function Processos() {
       )}
 
       {loading ? (
-        <div className="processos-empty">Carregando processos...</div>
+        <ModuloLoadingSkeleton variant="grid" label="Carregando processos" rowCount={6} />
       ) : filtrados.length === 0 ? (
         <div className="processos-empty">
           <FolderKanban size={40} />

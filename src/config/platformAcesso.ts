@@ -17,6 +17,12 @@ export type PlatformModuloId = (typeof PLATFORM_MODULOS)[number]['id']
 
 export type PlatformRole = 'super_admin' | 'admin' | 'membro'
 
+export const ROTULO_PAPEL: Record<PlatformRole, string> = {
+  membro: 'Membro',
+  admin: 'Administrador',
+  super_admin: 'Super administrador',
+}
+
 export type PlatformMembro = {
   email: string
   displayName: string
@@ -25,6 +31,8 @@ export type PlatformMembro = {
   /** Contratos visíveis na gestão; vazio com role admin/super = todos (regras). */
   gestaoContratoIds: string[]
   ativo: boolean
+  /** Primeiro acesso, ou acesso após senha definida pelo administrador. */
+  trocarSenha?: boolean
   criadoEm?: unknown
   atualizadoEm?: unknown
   criadoPor?: string

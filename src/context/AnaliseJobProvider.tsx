@@ -8,7 +8,10 @@ import {
 } from 'react'
 import { Outlet, useNavigate } from 'react-router-dom'
 import AnaliseProgressOverlay from '../components/AnaliseProgressOverlay'
-import { getAllSolicitacoes, getSolicitacaoById } from '../services/solicitacao/solicitacaoService'
+import {
+  findActiveAnaliseJobsLeve,
+  getSolicitacaoById,
+} from '../services/solicitacao/solicitacaoService'
 import { subscribeAnaliseJob } from '../services/solicitacao/analiseJobService'
 import {
   type AnaliseFilaState,
@@ -139,7 +142,6 @@ export default function AnaliseJobProvider() {
   })
   const onJobCompletedRef = useRef<((solicitacaoId: string) => void | Promise<void>) | null>(null)
   const onJobUpdateRef = useRef<((solicitacaoId: string, job: AnaliseJob) => void) | null>(null)
-  const syncedOnMountRef = useRef(false)
   const releaseAttemptRef = useRef<string | null>(null)
   const paradaPeloUsuarioRef = useRef(false)
   const [fila, setFila] = useState<AnaliseFilaState>({ running: null, items: [] })
@@ -148,6 +150,8 @@ export default function AnaliseJobProvider() {
   const filaRunningRef = useRef<string | null>(null)
   const filaRef = useRef<AnaliseFilaState>({ running: null, items: [] })
   const repairAttemptedRef = useRef<string | null>(null)
+  const orphanJobProbeRef = useRef(false)
+  const [filaPronta, setFilaPronta] = useState(false)
 
   const dismissOverlay = useCallback(() => {
     const { solicitacaoId, jobId } = trackingRef.current
@@ -277,11 +281,36 @@ export default function AnaliseJobProvider() {
   }, [])
 
   useEffect(() => {
-    if (syncedOnMountRef.current) return
-    syncedOnMountRef.current = true
-    void getAllSolicitacoes()
-      .then((data) => {
-        const emProcessamento = data.find(
+    filaRef.current = fila
+  }, [fila])
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setFila({ running: null, items: [] })
+      setFilaPronta(false)
+      orphanJobProbeRef.current = false
+      return
+    }
+    setFilaPronta(false)
+    return subscribeAnaliseFila(
+      user.uid,
+      (state) => {
+        setFila(state)
+        setFilaPronta(true)
+      },
+    )
+  }, [user?.uid])
+
+  useEffect(() => {
+    if (!user?.uid || !filaPronta || orphanJobProbeRef.current) return
+    if (fila.running?.jobId || trackingRef.current.jobId) {
+      orphanJobProbeRef.current = true
+      return
+    }
+    orphanJobProbeRef.current = true
+    void findActiveAnaliseJobsLeve()
+      .then((items) => {
+        const emProcessamento = items.find(
           (item) => item.id && item.activeAnaliseJobId && isActiveJobState(item.analiseJobStatus),
         )
         if (emProcessamento?.id && emProcessamento.activeAnaliseJobId) {
@@ -289,21 +318,10 @@ export default function AnaliseJobProvider() {
         }
       })
       .catch((error) => {
-        console.error('Erro ao sincronizar análise ativa:', error)
+        console.error('Erro ao sincronizar análise ativa (leve):', error)
+        orphanJobProbeRef.current = false
       })
-  }, [attachActiveJob])
-
-  useEffect(() => {
-    filaRef.current = fila
-  }, [fila])
-
-  useEffect(() => {
-    if (!user?.uid) {
-      setFila({ running: null, items: [] })
-      return
-    }
-    return subscribeAnaliseFila(user.uid, setFila)
-  }, [user?.uid])
+  }, [user?.uid, filaPronta, fila.running?.jobId, attachActiveJob])
 
   useEffect(() => {
     if (!user?.uid || fila.items.length === 0) return

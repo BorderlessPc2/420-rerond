@@ -1,11 +1,10 @@
 import {
-  collection,
-  getDocs,
-  orderBy,
-  query,
+  doc,
+  getDoc,
   type Timestamp,
 } from 'firebase/firestore'
-import { db } from '../../lib/firebase'
+import { httpsCallable } from 'firebase/functions'
+import { db, functions } from '../../lib/firebase'
 import type { AnaliseVersao } from '../../models/AnaliseVersao'
 
 const isPermissionError = (err: unknown) => {
@@ -26,6 +25,10 @@ const toDate = (value: unknown): Date | undefined => {
   if (value instanceof Date) return value
   if (typeof value === 'object' && value !== null && 'toDate' in value) {
     return (value as Timestamp).toDate()
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    const date = new Date(value)
+    if (!Number.isNaN(date.getTime())) return date
   }
   return undefined
 }
@@ -67,14 +70,46 @@ const parse = (id: string, raw: Record<string, unknown>): AnaliseVersao => ({
   createdAt: toDate(raw.createdAt),
 })
 
-export async function listAnaliseVersoes(solicitacaoId: string): Promise<AnaliseVersao[]> {
+export type AnaliseVersaoMeta = {
+  id: string
+  versao: number
+  createdAt?: Date
+  jobId?: string | null
+}
+
+const listLeveCallable = () => httpsCallable(functions, 'listSolicitacoesLeve', { timeout: 60000 })
+
+export async function listAnaliseVersoesMeta(solicitacaoId: string): Promise<AnaliseVersaoMeta[]> {
   try {
-    const ref = collection(db, 'solicitacoes', solicitacaoId, 'analiseVersoes')
-    const snap = await getDocs(query(ref, orderBy('versao', 'desc')))
-    return snap.docs.map((item) => parse(item.id, item.data() as Record<string, unknown>))
+    const res = await listLeveCallable()({ action: 'versoesMeta', solicitacaoId })
+    const data = res.data as {
+      items?: Array<{ id: string; versao: number; createdAt?: string | null; jobId?: string | null }>
+    }
+    return (data.items ?? []).map((item) => ({
+      id: item.id,
+      versao: item.versao,
+      createdAt: item.createdAt ? toDate(item.createdAt) : undefined,
+      jobId: item.jobId ?? null,
+    }))
   } catch (err) {
     if (isPermissionError(err)) return []
-    console.warn('Não foi possível listar versões de análise:', err)
+    console.warn('Não foi possível listar metadados de versões:', err)
     return []
+  }
+}
+
+export async function getAnaliseVersao(
+  solicitacaoId: string,
+  versao: number,
+): Promise<AnaliseVersao | null> {
+  try {
+    const ref = doc(db, 'solicitacoes', solicitacaoId, 'analiseVersoes', `v${versao}`)
+    const snap = await getDoc(ref)
+    if (!snap.exists()) return null
+    return parse(snap.id, snap.data() as Record<string, unknown>)
+  } catch (err) {
+    if (isPermissionError(err)) return null
+    console.warn('Não foi possível carregar versão de análise:', err)
+    return null
   }
 }

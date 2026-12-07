@@ -17,6 +17,7 @@ import {
   updateOrganizacaoModeloRelatorio,
 } from '../services/organizacao/organizacaoService'
 import { FONTES_NORMATIVAS } from '../config/normasCatalogo'
+import ModuloLoadingSkeleton from '../components/loading/ModuloLoadingSkeleton'
 import './ConfiguracoesModulares.css'
 
 const CATEGORIA_OPTIONS: Array<{ value: TipoAnaliseCategoria; label: string }> = [
@@ -36,6 +37,7 @@ type TabId = 'tipos' | 'checklist' | 'relatorio' | 'normas' | 'organizacoes'
 
 export default function ConfiguracoesModulares() {
   const [tab, setTab] = useState<TabId>('tipos')
+  const [carregandoInicial, setCarregandoInicial] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [tipos, setTipos] = useState<TipoAnalise[]>([])
@@ -72,9 +74,9 @@ export default function ConfiguracoesModulares() {
   }
 
   useEffect(() => {
-    void reload().catch((err) =>
-      setError(err instanceof Error ? err.message : 'Erro ao carregar configurações.'),
-    )
+    void reload()
+      .catch((err) => setError(err instanceof Error ? err.message : 'Erro ao carregar configurações.'))
+      .finally(() => setCarregandoInicial(false))
   }, [])
 
   useEffect(() => {
@@ -88,6 +90,14 @@ export default function ConfiguracoesModulares() {
   const flash = (msg: string) => {
     setSuccess(msg)
     setError(null)
+  }
+
+  if (carregandoInicial) {
+    return (
+      <div className="config-modular">
+        <ModuloLoadingSkeleton variant="hub-tabs" label="Carregando configurações modulares" />
+      </div>
+    )
   }
 
   return (

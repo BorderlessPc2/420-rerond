@@ -6,6 +6,7 @@ import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/fire
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { defineSecret, defineString } from "firebase-functions/params";
 import { handleAdminPlatformMembro } from "./platformMembros";
+import { handleListSolicitacoesLeve } from "./solicitacoesLista";
 
 import {
   initOpenAI,
@@ -1034,4 +1035,13 @@ export const adminPlatformMembro = onCall(
     memory: "256MiB",
   },
   async (request) => handleAdminPlatformMembro(request),
+);
+
+export const listSolicitacoesLeve = onCall(
+  {
+    region: "southamerica-east1",
+    timeoutSeconds: 60,
+    memory: "256MiB",
+  },
+  async (request) => handleListSolicitacoesLeve(request),
 );

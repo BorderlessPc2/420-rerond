@@ -11,6 +11,7 @@ import {
 } from '../services/cliente/clienteService'
 import { Button, Input, Typography } from '../components/ui'
 import { useOverlayDismiss } from '../hooks/useOverlayDismiss'
+import ModuloLoadingSkeleton from '../components/loading/ModuloLoadingSkeleton'
 import './Clientes.css'
 
 const EMPTY_DRAFT: ClienteDraft = {
@@ -171,7 +172,7 @@ export default function Clientes() {
       )}
 
       {loading ? (
-        <div className="clientes-loading">Carregando clientes...</div>
+        <ModuloLoadingSkeleton variant="tabela" label="Carregando clientes" rowCount={6} />
       ) : filtrados.length === 0 ? (
         <div className="clientes-empty">
           <Users size={40} />

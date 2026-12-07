@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import ModalGestao from '../gestao/ModalGestao'
+import { ROTULO_PAPEL, type PlatformRole } from '../../config/platformAcesso'
 import { detalhePlatformMembro, type PlatformMembroDetalhe } from '../../services/platformMembroClient'
 import {
   detalhesAcessoLegivel,
@@ -19,6 +20,7 @@ function rotuloTipo(tipo: string): string {
     acesso_criado: 'Acesso',
     acesso_atualizado: 'Acesso',
     acesso_bootstrap: 'Sistema',
+    senha_trocada: 'Senha',
     gestao_movimentacao: 'Gestão',
   }
   return map[tipo] ?? 'Atividade'
@@ -106,7 +108,7 @@ export default function AdminMembroPerfilModal({ uid, onClose }: Props) {
               <p className="admin-membro-perfil-nome">{nome}</p>
               <p className="admin-membro-perfil-email">{email}</p>
               <p className="admin-membro-perfil-meta">
-                Perfil: <strong>{detalhe.membro?.role ?? '—'}</strong>
+                Perfil: <strong>{detalhe.membro?.role ? ROTULO_PAPEL[detalhe.membro.role as PlatformRole] ?? detalhe.membro.role : '—'}</strong>
                 {detalhe.membro?.ativo === false ? ' · Conta desativada' : ''}
               </p>
               {detalhe.auth.lastSignInTime && (

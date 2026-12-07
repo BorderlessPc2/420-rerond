@@ -28,6 +28,7 @@ import EnsinarIA from './views/EnsinarIA'
 import MetricasIA from './views/MetricasIA'
 import { HomeScreen, LoginScreen, RegisterScreen } from './screens'
 import AnaliseJobProvider from './context/AnaliseJobProvider'
+import { ExigirSenhaAtualizada } from './views/TrocarSenha'
 import './App.css'
 
 function App() {
@@ -42,6 +43,7 @@ function App() {
         <Route path="/ui/home" element={<HomeScreen />} />
         <Route element={<ProtectedRoute />}>
           <Route element={<PlatformMemberProvider />}>
+          <Route element={<ExigirSenhaAtualizada />}>
           <Route element={<AnaliseJobProvider />}>
           <Route path="/" element={<Layout />}>
             <Route index element={<HomeRedirect />} />
@@ -69,6 +71,7 @@ function App() {
             <Route path="metricas-ia" element={<MetricasIA />} />
             <Route path="concessionarias/nova" element={<NovaConcessionaria />} />
             <Route path="solicitacao-registrada" element={<SolicitacaoRegistrada />} />
+          </Route>
           </Route>
           </Route>
           </Route>

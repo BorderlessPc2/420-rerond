@@ -30,6 +30,13 @@ import {
   waitForAnaliseJob,
   type EnqueueAnaliseResult,
 } from './analiseJobService'
+import { podeMostrarRelatorio, type SolicitacaoListaItem } from './solicitacaoLista'
+import type { AnaliseJobState } from '../../models/AnaliseJob'
+
+export type { SolicitacaoListaItem } from './solicitacaoLista'
+export { podeMostrarRelatorio } from './solicitacaoLista'
+
+const listLeveCallable = () => httpsCallable(functions, 'listSolicitacoesLeve', { timeout: 60000 })
 
 const COLLECTION_NAME =
   import.meta.env.VITE_FIRESTORE_SOLICITACOES_COLLECTION?.trim() || 'solicitacoes'
@@ -485,6 +492,7 @@ export const createSolicitacao = async (
   }
 }
 
+/** @deprecated Preferir `getSolicitacoesLista` / `getSolicitacoesListaTodas` — baixa documentos completos. */
 export const getAllSolicitacoes = async (): Promise<SolicitacaoWithFiles[]> => {
   try {
     const snapshot = await getDocs(query(solicitacoesRef, orderBy('createdAt', 'desc')))
@@ -493,6 +501,127 @@ export const getAllSolicitacoes = async (): Promise<SolicitacaoWithFiles[]> => {
     console.error('Erro ao buscar solicitações:', error)
     const message = error instanceof Error ? error.message : 'Erro ao buscar solicitações.'
     throw new Error(message)
+  }
+}
+
+const mapSolicitacaoLista = (id: string, data: DocumentData): SolicitacaoListaItem => {
+  const item: SolicitacaoListaItem = {
+    id,
+    titulo: String(data.titulo ?? ''),
+    tipoObra: String(data.tipoObra ?? ''),
+    localizacao: String(data.localizacao ?? ''),
+    descricao: data.descricao != null ? String(data.descricao) : undefined,
+    status: (data.status as Solicitacao['status']) ?? 'pendente',
+    createdAt: toDate(data.createdAt),
+    updatedAt: toDate(data.updatedAt),
+    analisadoPorIA: Boolean(data.analisadoPorIA),
+    analisadoEm: toDate(data.analisadoEm),
+    nomeConcessionaria: data.nomeConcessionaria != null ? String(data.nomeConcessionaria) : null,
+    concessionariaId: data.concessionariaId != null ? String(data.concessionariaId) : null,
+    tipoAnaliseId: data.tipoAnaliseId != null ? String(data.tipoAnaliseId) : null,
+    tipoAnaliseNomeUsado: data.tipoAnaliseNomeUsado != null ? String(data.tipoAnaliseNomeUsado) : null,
+    tipoAnaliseDescricao: data.tipoAnaliseDescricao != null ? String(data.tipoAnaliseDescricao) : null,
+    tipoRelatorio: data.tipoRelatorio ? (data.tipoRelatorio as Solicitacao['tipoRelatorio']) : null,
+    analiseVersaoAtual: typeof data.analiseVersaoAtual === 'number' ? data.analiseVersaoAtual : null,
+    analiseJobStatus: data.analiseJobStatus as AnaliseJobState | undefined,
+    analiseJobProgress: typeof data.analiseJobProgress === 'number' ? data.analiseJobProgress : undefined,
+    activeAnaliseJobId: data.activeAnaliseJobId != null ? String(data.activeAnaliseJobId) : null,
+    analiseErroMensagem: data.analiseErroMensagem ? String(data.analiseErroMensagem) : null,
+    analiseRetryBlockedUntil: toDate(data.analiseRetryBlockedUntil) ?? null,
+    processoId: data.processoId != null ? String(data.processoId) : null,
+    numeroRevisao: data.numeroRevisao != null ? String(data.numeroRevisao) : null,
+    temRelatorio: false,
+    analiseErroCodigo: data.analiseErroCodigo != null ? String(data.analiseErroCodigo) : null,
+    analiseTelemetry: data.analiseTelemetry as Solicitacao['analiseTelemetry'],
+    assertividadeScore: data.assertividadeScore as Solicitacao['assertividadeScore'],
+    evidenceVerification: data.evidenceVerification
+      ? parseEvidenceVerification(data.evidenceVerification)
+      : undefined,
+    documentRagChunkIds: Array.isArray(data.documentRagChunkIds)
+      ? data.documentRagChunkIds.map(String)
+      : null,
+    goldenCaseIdsInjetados: Array.isArray(data.goldenCaseIdsInjetados)
+      ? data.goldenCaseIdsInjetados.map(String)
+      : null,
+    feedbackIdsInjetados: Array.isArray(data.feedbackIdsInjetados)
+      ? data.feedbackIdsInjetados.map(String)
+      : null,
+    complementosChecklist: data.complementosChecklist != null ? String(data.complementosChecklist) : null,
+  }
+  item.temRelatorio = podeMostrarRelatorio(item)
+  return item
+}
+
+export type GetSolicitacoesListaOptions = {
+  pageSize?: number
+  /** Id do último documento da página anterior (cursor opaco da callable). */
+  cursorId?: string | null
+  includeMetricasFields?: boolean
+}
+
+export type GetSolicitacoesListaResult = {
+  items: SolicitacaoListaItem[]
+  cursorId: string | null
+  hasMore: boolean
+}
+
+export const getSolicitacoesLista = async (
+  options: GetSolicitacoesListaOptions = {},
+): Promise<GetSolicitacoesListaResult> => {
+  const pageSize = Math.min(50, Math.max(1, options.pageSize ?? 30))
+  try {
+    const res = await listLeveCallable()({
+      action: 'lista',
+      pageSize,
+      cursorId: options.cursorId ?? null,
+      includeMetricasFields: Boolean(options.includeMetricasFields),
+    })
+    const data = res.data as {
+      items?: Record<string, unknown>[]
+      cursorId?: string | null
+      hasMore?: boolean
+    }
+    return {
+      items: (data.items ?? []).map((raw) =>
+        mapSolicitacaoLista(String(raw.id ?? ''), raw as DocumentData),
+      ),
+      cursorId: data.cursorId ?? null,
+      hasMore: Boolean(data.hasMore),
+    }
+  } catch (error: unknown) {
+    console.error('Erro ao buscar lista de solicitações:', error)
+    const message = error instanceof Error ? error.message : 'Erro ao buscar solicitações.'
+    throw new Error(message)
+  }
+}
+
+export const getSolicitacoesListaTodas = async (
+  options: Omit<GetSolicitacoesListaOptions, 'cursorId'> = {},
+): Promise<SolicitacaoListaItem[]> => {
+  const items: SolicitacaoListaItem[] = []
+  let cursorId: string | null = null
+  let hasMore = true
+  while (hasMore) {
+    const page = await getSolicitacoesLista({ ...options, cursorId })
+    items.push(...page.items)
+    cursorId = page.cursorId
+    hasMore = page.hasMore
+    if (!page.cursorId) break
+  }
+  return items
+}
+
+/** Fallback leve para anexar job órfão sem baixar a coleção. */
+export const findActiveAnaliseJobsLeve = async (): Promise<SolicitacaoListaItem[]> => {
+  try {
+    const res = await listLeveCallable()({ action: 'jobsAtivos' })
+    const data = res.data as { items?: Record<string, unknown>[] }
+    return (data.items ?? []).map((raw) =>
+      mapSolicitacaoLista(String(raw.id ?? ''), raw as DocumentData),
+    )
+  } catch (error: unknown) {
+    console.error('Erro ao buscar jobs ativos leves:', error)
+    return []
   }
 }
 

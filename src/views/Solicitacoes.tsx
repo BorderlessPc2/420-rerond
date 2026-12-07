@@ -1,21 +1,37 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { Plus, FileText, MapPin, Calendar, AlertCircle, Sparkles, Eye, CheckCircle, XCircle, Pencil } from 'lucide-react'
-import { getAllSolicitacoes, getSolicitacaoById, iniciarAnaliseSolicitacao, updateSolicitacao } from '../services/solicitacao/solicitacaoService'
-import { isActiveJobState } from '../models/AnaliseJob'
+import {
+  getSolicitacaoById,
+  getSolicitacoesLista,
+  iniciarAnaliseSolicitacao,
+  podeMostrarRelatorio,
+  updateSolicitacao,
+  type SolicitacaoListaItem,
+} from '../services/solicitacao/solicitacaoService'
+import {
+  listaItemRelevanteIgual,
+  patchListaItemJob,
+} from '../services/solicitacao/solicitacaoLista'
+import { isActiveJobState, TERMINAL_JOB_STATES, type AnaliseJob } from '../models/AnaliseJob'
 import type { EscopoAnalise, SolicitacaoWithFiles, TipoRelatorio } from '../models/Solicitacao.js'
 import RelatorioViewer from '../components/RelatorioViewer'
 import ModalReanalise from '../components/ModalReanalise'
 import { useAnaliseJob } from '../context/AnaliseJobProvider'
 import { humanizeAnaliseErrorMessage } from '../utils/analiseErrorMessage'
+import { createThrottleLatest } from '../utils/throttleLatest'
 import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
 import './Solicitacoes.css'
 
 export default function Solicitacoes() {
   const navigate = useNavigate()
   const location = useLocation()
-  const [solicitacoes, setSolicitacoes] = useState<SolicitacaoWithFiles[]>([])
+  const [solicitacoes, setSolicitacoes] = useState<SolicitacaoListaItem[]>([])
+  const [cursorId, setCursorId] = useState<string | null>(null)
+  const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadingRelatorioId, setLoadingRelatorioId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [relatorioAberto, setRelatorioAberto] = useState<{
     solicitacaoId: string
@@ -49,7 +65,7 @@ export default function Solicitacoes() {
     dadosExtraidos?: SolicitacaoWithFiles['dadosExtraidos']
     conferenciaInputs?: SolicitacaoWithFiles['conferenciaInputs']
   } | null>(null)
-  const [modalReanaliseAberto, setModalReanaliseAberto] = useState<SolicitacaoWithFiles | null>(null)
+  const [modalReanaliseAberto, setModalReanaliseAberto] = useState<SolicitacaoListaItem | null>(null)
   const [aprovandoId, setAprovandoId] = useState<string | null>(null)
   const [rejeitandoId, setRejeitandoId] = useState<string | null>(null)
   const [localJobError, setLocalJobError] = useState<string | null>(null)
@@ -64,45 +80,79 @@ export default function Solicitacoes() {
     setRetryCooldownUntil,
     registerOnJobCompleted,
     registerOnJobUpdate,
+    activeJob,
   } = useAnaliseJob()
 
+  const applyJobPatch = (solicitacaoId: string, job: AnaliseJob) => {
+    setSolicitacoes((prev) => {
+      const i = prev.findIndex((item) => item.id === solicitacaoId)
+      if (i < 0) return prev
+      const next = patchListaItemJob(prev[i], {
+        id: job.id,
+        state: job.state,
+        progress: job.progress,
+        error: job.error,
+        retryBlockedUntil: job.retryBlockedUntil ?? null,
+      })
+      next.analiseErroMensagem =
+        job.state === 'failed' || job.state === 'blocked' || job.state === 'stale'
+          ? humanizeAnaliseErrorMessage(job.error?.message ?? 'Falha na análise.')
+          : next.analiseErroMensagem
+      if (listaItemRelevanteIgual(prev[i], next)) return prev
+      const copy = prev.slice()
+      copy[i] = next
+      return copy
+    })
+  }
+
+  const jobThrottleRef = useRef(
+    createThrottleLatest<{ solicitacaoId: string; job: AnaliseJob }>(1000, ({ solicitacaoId, job }) => {
+      applyJobPatch(solicitacaoId, job)
+    }),
+  )
+
   useEffect(() => {
-    loadSolicitacoes()
+    const throttle = jobThrottleRef.current
+    return () => throttle.cancel()
   }, [])
 
   useEffect(() => {
-    return registerOnJobCompleted(async (solicitacaoId) => {
-      const resultado = await getSolicitacaoById(solicitacaoId)
-      if (!resultado) return
-      setSolicitacoes((prev) => prev.map((s) => (s.id === resultado.id ? resultado : s)))
-      if (resultado.relatorioIA || resultado.parecerTecnico || resultado.checklistConformidade) {
-        setRelatorioAberto(buildRelatorioAberto(resultado))
-      }
-    })
-  }, [registerOnJobCompleted])
+    void loadSolicitacoes()
+  }, [])
 
   useEffect(() => {
-    return registerOnJobUpdate((solicitacaoId, job) => {
+    return registerOnJobCompleted((solicitacaoId) => {
       setSolicitacoes((prev) =>
         prev.map((item) =>
           item.id === solicitacaoId
             ? {
                 ...item,
-                analiseJobStatus: job.state,
-                analiseJobProgress: job.progress,
-                activeAnaliseJobId:
-                  job.state === 'completed' || job.state === 'failed' || job.state === 'blocked' || job.state === 'stale'
-                    ? null
-                    : job.id,
-                analiseRetryBlockedUntil: job.retryBlockedUntil,
-                analiseErroMensagem:
-                  job.state === 'failed' || job.state === 'blocked' || job.state === 'stale'
-                    ? humanizeAnaliseErrorMessage(job.error?.message ?? 'Falha na análise.')
-                    : item.analiseErroMensagem,
+                analisadoPorIA: true,
+                analisadoEm: new Date(),
+                analiseJobStatus: 'completed',
+                analiseJobProgress: 100,
+                activeAnaliseJobId: null,
+                analiseErroMensagem: null,
+                temRelatorio: true,
+                analiseVersaoAtual:
+                  typeof item.analiseVersaoAtual === 'number'
+                    ? item.analiseVersaoAtual + 1
+                    : (item.analiseVersaoAtual ?? 1),
               }
             : item,
         ),
       )
+      setQueueNotice('Análise concluída. Abra Ver relatório para ler o resultado.')
+    })
+  }, [registerOnJobCompleted])
+
+  useEffect(() => {
+    return registerOnJobUpdate((solicitacaoId, job) => {
+      if (TERMINAL_JOB_STATES.includes(job.state)) {
+        jobThrottleRef.current.flush({ solicitacaoId, job })
+        return
+      }
+      jobThrottleRef.current.push({ solicitacaoId, job })
     })
   }, [registerOnJobUpdate])
 
@@ -112,10 +162,13 @@ export default function Solicitacoes() {
 
   useEffect(() => {
     if (!abrirAnaliseId || solicitacoes.length === 0) return
-    const sol = solicitacoes.find(s => s.id === abrirAnaliseId)
+    const sol = solicitacoes.find((s) => s.id === abrirAnaliseId)
     if (sol) {
       setModalReanaliseAberto(sol)
-      navigate(location.pathname, { replace: true, state: filtroStatusInicial ? { filtroStatus: filtroStatusInicial } : {} })
+      navigate(location.pathname, {
+        replace: true,
+        state: filtroStatusInicial ? { filtroStatus: filtroStatusInicial } : {},
+      })
     }
   }, [abrirAnaliseId, solicitacoes, navigate, location.pathname, filtroStatusInicial])
 
@@ -123,33 +176,53 @@ export default function Solicitacoes() {
     try {
       setLoading(true)
       setError(null)
-      const data = await getAllSolicitacoes()
-      setSolicitacoes(data)
+      const page = await getSolicitacoesLista({ pageSize: 30 })
+      setSolicitacoes(page.items)
+      setCursorId(page.cursorId)
+      setHasMore(page.hasMore)
 
-      const emProcessamento = data.find(
+      const emProcessamento = page.items.find(
         (item) => item.id && item.activeAnaliseJobId && isActiveJobState(item.analiseJobStatus),
       )
       if (emProcessamento?.id && emProcessamento.activeAnaliseJobId) {
         attachActiveJob(emProcessamento)
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Erro ao carregar solicitações:', err)
-      setError(err.message || 'Erro ao carregar solicitações. Tente novamente.')
+      setError(err instanceof Error ? err.message : 'Erro ao carregar solicitações. Tente novamente.')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const loadMore = async () => {
+    if (!hasMore || loadingMore || !cursorId) return
+    try {
+      setLoadingMore(true)
+      const page = await getSolicitacoesLista({ pageSize: 30, cursorId })
+      setSolicitacoes((prev) => {
+        const seen = new Set(prev.map((item) => item.id))
+        return [...prev, ...page.items.filter((item) => !seen.has(item.id))]
+      })
+      setCursorId(page.cursorId)
+      setHasMore(page.hasMore)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Erro ao carregar mais solicitações.')
+    } finally {
+      setLoadingMore(false)
     }
   }
 
   const getStatusColor = (status?: string) => {
     switch (status) {
       case 'aprovada':
-        return '#10b981' // verde
+        return '#10b981'
       case 'rejeitada':
-        return '#ef4444' // vermelho
+        return '#ef4444'
       case 'em_analise':
-        return '#f59e0b' // amarelo
+        return '#f59e0b'
       default:
-        return '#6b7280' // cinza
+        return '#6b7280'
     }
   }
 
@@ -225,17 +298,66 @@ export default function Solicitacoes() {
     conferenciaInputs: solicitacao.conferenciaInputs,
   })
 
-  const handleVerRelatorio = (solicitacao: SolicitacaoWithFiles) => {
-    if (solicitacao.relatorioIA || solicitacao.parecerTecnico || solicitacao.checklistConformidade) {
-      setRelatorioAberto(buildRelatorioAberto(solicitacao))
+  const handleVerRelatorio = async (solicitacao: SolicitacaoListaItem) => {
+    if (!solicitacao.id || loadingRelatorioId) return
+    setLoadingRelatorioId(solicitacao.id)
+    setLocalJobError(null)
+    try {
+      const detalhe = await getSolicitacaoById(solicitacao.id)
+      if (!detalhe) {
+        setLocalJobError('Solicitação não encontrada.')
+        return
+      }
+      if (!detalhe.relatorioIA && !detalhe.parecerTecnico && !detalhe.checklistConformidade) {
+        setLocalJobError('Esta solicitação ainda não tem relatório disponível.')
+        return
+      }
+      setRelatorioAberto(buildRelatorioAberto(detalhe))
+    } catch (err: unknown) {
+      setLocalJobError(err instanceof Error ? err.message : 'Não foi possível abrir o relatório.')
+    } finally {
+      setLoadingRelatorioId(null)
     }
   }
+
+  const mergeFullIntoLista = (resultado: SolicitacaoWithFiles): SolicitacaoListaItem => ({
+    id: resultado.id!,
+    titulo: resultado.titulo,
+    tipoObra: resultado.tipoObra,
+    localizacao: resultado.localizacao,
+    descricao: resultado.descricao,
+    status: resultado.status ?? 'pendente',
+    createdAt: resultado.createdAt,
+    updatedAt: resultado.updatedAt,
+    analisadoPorIA: resultado.analisadoPorIA,
+    analisadoEm: resultado.analisadoEm,
+    nomeConcessionaria: resultado.nomeConcessionaria,
+    concessionariaId: resultado.concessionariaId,
+    tipoAnaliseId: resultado.tipoAnaliseId,
+    tipoAnaliseNomeUsado: resultado.tipoAnaliseNomeUsado,
+    tipoAnaliseDescricao: resultado.tipoAnaliseDescricao,
+    tipoRelatorio: resultado.tipoRelatorio,
+    analiseVersaoAtual: resultado.analiseVersaoAtual,
+    analiseJobStatus: resultado.analiseJobStatus,
+    analiseJobProgress: resultado.analiseJobProgress,
+    activeAnaliseJobId: resultado.activeAnaliseJobId,
+    analiseErroMensagem: resultado.analiseErroMensagem,
+    analiseRetryBlockedUntil: resultado.analiseRetryBlockedUntil,
+    processoId: resultado.processoId,
+    numeroRevisao: resultado.numeroRevisao,
+    temRelatorio: podeMostrarRelatorio({
+      analisadoPorIA: resultado.analisadoPorIA,
+      analiseVersaoAtual: resultado.analiseVersaoAtual,
+      status: resultado.status ?? 'pendente',
+      analiseJobStatus: resultado.analiseJobStatus,
+    }),
+  })
 
   const handleReanalisar = async (
     promptCustomizado?: string,
     novosPDFs?: File[],
     tiposProjetoPraComparar?: string[],
-    escopoAnalise?: EscopoAnalise
+    escopoAnalise?: EscopoAnalise,
   ) => {
     if (!modalReanaliseAberto?.id) return
 
@@ -311,43 +433,33 @@ export default function Solicitacoes() {
     }
   }
 
-  const handleAprovar = async (solicitacao: SolicitacaoWithFiles) => {
+  const handleAprovar = async (solicitacao: SolicitacaoListaItem) => {
     if (!solicitacao.id) return
-
     setAprovandoId(solicitacao.id)
     try {
-      const resultado = await updateSolicitacao(solicitacao.id, {
-        status: 'aprovada',
-      })
-      
-      // Atualizar a solicitação na lista
+      const resultado = await updateSolicitacao(solicitacao.id, { status: 'aprovada' })
       setSolicitacoes((prev) =>
-        prev.map((s) => (s.id === resultado.id ? resultado : s))
+        prev.map((s) => (s.id === resultado.id ? mergeFullIntoLista(resultado) : s)),
       )
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Erro ao aprovar solicitação:', error)
-      alert('Erro ao aprovar solicitação: ' + (error.message || 'Tente novamente'))
+      alert('Erro ao aprovar solicitação: ' + (error instanceof Error ? error.message : 'Tente novamente'))
     } finally {
       setAprovandoId(null)
     }
   }
 
-  const handleRejeitar = async (solicitacao: SolicitacaoWithFiles) => {
+  const handleRejeitar = async (solicitacao: SolicitacaoListaItem) => {
     if (!solicitacao.id) return
-
     setRejeitandoId(solicitacao.id)
     try {
-      const resultado = await updateSolicitacao(solicitacao.id, {
-        status: 'rejeitada',
-      })
-      
-      // Atualizar a solicitação na lista
+      const resultado = await updateSolicitacao(solicitacao.id, { status: 'rejeitada' })
       setSolicitacoes((prev) =>
-        prev.map((s) => (s.id === resultado.id ? resultado : s))
+        prev.map((s) => (s.id === resultado.id ? mergeFullIntoLista(resultado) : s)),
       )
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Erro ao rejeitar solicitação:', error)
-      alert('Erro ao rejeitar solicitação: ' + (error.message || 'Tente novamente'))
+      alert('Erro ao rejeitar solicitação: ' + (error instanceof Error ? error.message : 'Tente novamente'))
     } finally {
       setRejeitandoId(null)
     }
@@ -376,7 +488,7 @@ export default function Solicitacoes() {
         <div className="error-message">
           <AlertCircle size={20} />
           <span>{error}</span>
-          <button onClick={loadSolicitacoes} className="btn-retry">
+          <button onClick={() => void loadSolicitacoes()} className="btn-retry">
             Tentar Novamente
           </button>
         </div>
@@ -422,143 +534,231 @@ export default function Solicitacoes() {
           </button>
         </div>
       ) : (
-        <div className="solicitacoes-grid">
-          {solicitacoes.map((solicitacao) => (
-            <div key={solicitacao.id} className="solicitacao-card">
-              <div className="solicitacao-header">
-                <h3>{solicitacao.titulo}</h3>
-                <span
-                  className="status-badge"
-                  style={{ backgroundColor: getStatusColor(solicitacao.status) }}
+        <>
+          <div className="solicitacoes-grid">
+            {solicitacoes.map((solicitacao) => {
+              const tipoAnaliseLabel =
+                solicitacao.tipoAnaliseNomeUsado ||
+                solicitacao.tipoAnaliseDescricao ||
+                solicitacao.tipoAnaliseId
+              const jobAtivoNoCard =
+                Boolean(solicitacao.activeAnaliseJobId)
+                && isActiveJobState(solicitacao.analiseJobStatus)
+              const trackingEsteCard = analisandoId === solicitacao.id
+              const progressoCard = trackingEsteCard
+                ? (activeJob?.progress ?? solicitacao.analiseJobProgress ?? 0)
+                : (solicitacao.analiseJobProgress ?? 0)
+              const mostraProgresso = trackingEsteCard || jobAtivoNoCard
+              const decisaoPendente =
+                solicitacao.analisadoPorIA
+                && solicitacao.status !== 'aprovada'
+                && solicitacao.status !== 'rejeitada'
+              const statusAccent = getStatusColor(solicitacao.status)
+
+              return (
+                <article
+                  key={solicitacao.id}
+                  className={`solicitacao-card${trackingEsteCard ? ' is-tracking' : ''}`}
+                  style={{ '--card-accent': statusAccent } as CSSProperties}
                 >
-                  {getStatusLabel(solicitacao.status)}
-                </span>
-              </div>
+                  <div className="solicitacao-card-inner">
+                    <header className="solicitacao-header">
+                      <div className="solicitacao-title-wrap">
+                        <h3>{solicitacao.titulo}</h3>
+                        {solicitacao.nomeConcessionaria && (
+                          <p className="solicitacao-concessionaria">{solicitacao.nomeConcessionaria}</p>
+                        )}
+                      </div>
+                      <span
+                        className="status-badge"
+                        style={
+                          {
+                            '--status-accent': statusAccent,
+                            backgroundColor: statusAccent,
+                          } as CSSProperties
+                        }
+                      >
+                        {getStatusLabel(solicitacao.status)}
+                      </span>
+                    </header>
 
-              <div className="solicitacao-info">
-                <div className="info-item">
-                  <FileText size={16} />
-                  <span>{getTipoObraLabel(solicitacao.tipoObra)}</span>
-                </div>
-                <div className="info-item">
-                  <MapPin size={16} />
-                  <span>{solicitacao.localizacao}</span>
-                </div>
-                <div className="info-item">
-                  <Calendar size={16} />
-                  <span>{formatDate(solicitacao.createdAt)}</span>
-                </div>
-              </div>
+                    <div className="solicitacao-meta">
+                      <span className="solicitacao-meta-chip">
+                        <FileText size={14} aria-hidden />
+                        {getTipoObraLabel(solicitacao.tipoObra)}
+                      </span>
+                      <span className="solicitacao-meta-chip">
+                        <MapPin size={14} aria-hidden />
+                        {solicitacao.localizacao}
+                      </span>
+                      <span className="solicitacao-meta-chip">
+                        <Calendar size={14} aria-hidden />
+                        {formatDate(solicitacao.createdAt)}
+                      </span>
+                      {solicitacao.numeroRevisao && (
+                        <span className="solicitacao-meta-chip solicitacao-meta-chip--muted">
+                          {solicitacao.numeroRevisao}
+                        </span>
+                      )}
+                    </div>
 
-              <p className="solicitacao-descricao">{solicitacao.descricao}</p>
-
-              {solicitacao.arquivos && solicitacao.arquivos.length > 0 && (
-                <div className="arquivos-count">
-                  {solicitacao.arquivos.length} arquivo(s) anexado(s)
-                </div>
-              )}
-
-              {solicitacao.analisadoPorIA && (
-                <div className="solicitacao-ia-badge">
-                  <Sparkles size={14} />
-                  <span>Analisado por IA</span>
-                  {solicitacao.analisadoEm && (
-                    <span className="ia-date">
-                      {formatDate(solicitacao.analisadoEm)}
-                    </span>
-                  )}
-                </div>
-              )}
-              {(solicitacao.tipoAnaliseNomeUsado ||
-                solicitacao.tipoAnaliseId ||
-                solicitacao.tipoAnaliseDescricao) && (
-                <div className="arquivos-count">
-                  Tipo de análise:{' '}
-                  {solicitacao.tipoAnaliseNomeUsado ||
-                    solicitacao.tipoAnaliseDescricao ||
-                    solicitacao.tipoAnaliseId}
-                </div>
-              )}
-
-              {(solicitacao.analiseJobStatus === 'failed' || solicitacao.analiseJobStatus === 'blocked' || solicitacao.analiseJobStatus === 'stale') && (
-                <div className="solicitacao-erro-analise" role="alert">
-                  <AlertCircle size={14} />
-                  <span>
-                    {humanizeAnaliseErrorMessage(
-                      solicitacao.analiseErroMensagem ||
-                        (analisandoId === solicitacao.id ? jobError : null) ||
-                        'A última análise falhou. Edite os arquivos se precisar e use Tentar novamente.',
+                    {solicitacao.descricao && (
+                      <p className="solicitacao-descricao">{solicitacao.descricao}</p>
                     )}
-                  </span>
-                </div>
-              )}
 
-              <div className="solicitacao-actions">
-                <button
-                  className="btn-ver-relatorio"
-                  onClick={() => navigate(`/solicitacoes/${solicitacao.id}/editar`)}
-                  title="Editar dados e arquivos"
-                >
-                  <Pencil size={16} />
-                  Editar
-                </button>
-                {(solicitacao.relatorioIA || solicitacao.parecerTecnico || solicitacao.checklistConformidade) && (
-                  <button
-                    className="btn-ver-relatorio"
-                    onClick={() => handleVerRelatorio(solicitacao)}
-                  >
-                    <Eye size={16} />
-                    Ver Relatório
-                  </button>
-                )}
-                <button
-                  className="btn-reanalisar"
-                  onClick={() => {
-                    if (solicitacao.id === analisandoId) return
-                    const blockedUntil = solicitacao.analiseRetryBlockedUntil?.getTime() ?? solicitacao.retryBlockedUntil?.getTime() ?? 0
-                    if (blockedUntil > Date.now()) {
-                      setRetryCooldownUntil(blockedUntil)
-                      return
-                    }
-                    setModalReanaliseAberto(solicitacao)
-                  }}
-                  disabled={analisandoId === solicitacao.id || Boolean((solicitacao.analiseRetryBlockedUntil?.getTime() ?? solicitacao.retryBlockedUntil?.getTime() ?? 0) > Date.now() )}
-                >
-                  <Sparkles size={16} />
-                  {analisandoId === solicitacao.id
-                    ? 'Analisando...'
-                    : solicitacao.analiseJobStatus === 'failed' || solicitacao.analiseJobStatus === 'blocked' || solicitacao.analiseJobStatus === 'stale'
-                      ? 'Tentar novamente'
-                      : solicitacao.analisadoPorIA
-                        ? 'Reanalisar'
-                        : 'Primeira Análise'}
-                </button>
-                {solicitacao.analisadoPorIA && solicitacao.status !== 'aprovada' && solicitacao.status !== 'rejeitada' && (
-                  <>
-                    <button
-                      className="btn-aprovar"
-                      onClick={() => handleAprovar(solicitacao)}
-                      disabled={aprovandoId === solicitacao.id || rejeitandoId === solicitacao.id}
-                      title="Aprovar solicitação após análise de IA"
-                    >
-                      <CheckCircle size={16} />
-                      {aprovandoId === solicitacao.id ? 'Aprovando...' : 'Aprovar'}
-                    </button>
-                    <button
-                      className="btn-rejeitar"
-                      onClick={() => handleRejeitar(solicitacao)}
-                      disabled={aprovandoId === solicitacao.id || rejeitandoId === solicitacao.id}
-                      title="Rejeitar solicitação após análise de IA"
-                    >
-                      <XCircle size={16} />
-                      {rejeitandoId === solicitacao.id ? 'Rejeitando...' : 'Rejeitar'}
-                    </button>
-                  </>
-                )}
-              </div>
+                    {(solicitacao.analisadoPorIA || tipoAnaliseLabel) && (
+                      <div className="solicitacao-ia-panel">
+                        {solicitacao.analisadoPorIA && (
+                          <div className="solicitacao-ia-badge">
+                            <Sparkles size={15} aria-hidden />
+                            <span className="solicitacao-ia-badge-label">Analisado por IA</span>
+                            {solicitacao.analisadoEm && (
+                              <time
+                                className="ia-date"
+                                dateTime={new Date(solicitacao.analisadoEm).toISOString()}
+                              >
+                                {formatDate(solicitacao.analisadoEm)}
+                              </time>
+                            )}
+                          </div>
+                        )}
+                        {tipoAnaliseLabel && (
+                          <p className="solicitacao-ia-tipo">
+                            <span className="solicitacao-ia-tipo-kicker">Tipo de análise</span>
+                            {tipoAnaliseLabel}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {mostraProgresso && (
+                      <div className="solicitacao-card-progress" aria-live="polite">
+                        <div className="solicitacao-card-progress-head">
+                          <span>Análise em andamento</span>
+                          <span>{Math.round(progressoCard)}%</span>
+                        </div>
+                        <div className="solicitacao-card-progress-track">
+                          <span
+                            className="solicitacao-card-progress-fill"
+                            style={{ width: `${Math.min(100, Math.max(0, progressoCard))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {(solicitacao.analiseJobStatus === 'failed'
+                      || solicitacao.analiseJobStatus === 'blocked'
+                      || solicitacao.analiseJobStatus === 'stale') && (
+                      <div className="solicitacao-erro-analise" role="alert">
+                        <AlertCircle size={14} aria-hidden />
+                        <span>
+                          {humanizeAnaliseErrorMessage(
+                            solicitacao.analiseErroMensagem
+                              || (analisandoId === solicitacao.id ? jobError : null)
+                              || 'A última análise falhou. Edite os arquivos se precisar e use Tentar novamente.',
+                          )}
+                        </span>
+                      </div>
+                    )}
+
+                    <footer className="solicitacao-actions">
+                      <div className="solicitacao-actions-row">
+                        <button
+                          type="button"
+                          className="btn-ver-relatorio"
+                          onClick={() => navigate(`/solicitacoes/${solicitacao.id}/editar`)}
+                          title="Editar dados e arquivos"
+                        >
+                          <Pencil size={16} aria-hidden />
+                          Editar
+                        </button>
+                        {podeMostrarRelatorio(solicitacao) ? (
+                          <button
+                            type="button"
+                            className="btn-ver-relatorio"
+                            disabled={loadingRelatorioId === solicitacao.id}
+                            onClick={() => void handleVerRelatorio(solicitacao)}
+                          >
+                            <Eye size={16} aria-hidden />
+                            {loadingRelatorioId === solicitacao.id ? 'Abrindo…' : 'Ver relatório'}
+                          </button>
+                        ) : (
+                          <span className="solicitacao-actions-spacer" aria-hidden />
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="btn-reanalisar solicitacao-action-primary"
+                        onClick={() => {
+                          if (solicitacao.id === analisandoId) return
+                          const blockedUntil = solicitacao.analiseRetryBlockedUntil?.getTime() ?? 0
+                          if (blockedUntil > Date.now()) {
+                            setRetryCooldownUntil(blockedUntil)
+                            return
+                          }
+                          setModalReanaliseAberto(solicitacao)
+                        }}
+                        disabled={
+                          analisandoId === solicitacao.id
+                          || Boolean((solicitacao.analiseRetryBlockedUntil?.getTime() ?? 0) > Date.now())
+                        }
+                      >
+                        <Sparkles size={16} aria-hidden />
+                        {analisandoId === solicitacao.id
+                          ? 'Analisando…'
+                          : solicitacao.analiseJobStatus === 'failed'
+                              || solicitacao.analiseJobStatus === 'blocked'
+                              || solicitacao.analiseJobStatus === 'stale'
+                            ? 'Tentar novamente'
+                            : solicitacao.analisadoPorIA
+                              ? 'Reanalisar'
+                              : 'Primeira análise'}
+                      </button>
+
+                      {decisaoPendente && (
+                        <div className="solicitacao-actions-row solicitacao-actions-row--decisao">
+                          <button
+                            type="button"
+                            className="btn-aprovar"
+                            onClick={() => void handleAprovar(solicitacao)}
+                            disabled={aprovandoId === solicitacao.id || rejeitandoId === solicitacao.id}
+                            title="Aprovar solicitação após análise de IA"
+                          >
+                            <CheckCircle size={16} aria-hidden />
+                            {aprovandoId === solicitacao.id ? 'Aprovando…' : 'Aprovar'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-rejeitar"
+                            onClick={() => void handleRejeitar(solicitacao)}
+                            disabled={aprovandoId === solicitacao.id || rejeitandoId === solicitacao.id}
+                            title="Rejeitar solicitação após análise de IA"
+                          >
+                            <XCircle size={16} aria-hidden />
+                            {rejeitandoId === solicitacao.id ? 'Rejeitando…' : 'Rejeitar'}
+                          </button>
+                        </div>
+                      )}
+                    </footer>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+          {hasMore && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 20 }}>
+              <button
+                type="button"
+                className="btn-retry"
+                disabled={loadingMore}
+                onClick={() => void loadMore()}
+              >
+                {loadingMore ? 'Carregando…' : 'Carregar mais'}
+              </button>
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
 
       {relatorioAberto && (
@@ -583,7 +783,7 @@ export default function Solicitacoes() {
           conferenciaInputs={relatorioAberto.conferenciaInputs}
           onRelatorioAtualizado={(resultado) => {
             setSolicitacoes((prev) =>
-              prev.map((s) => (s.id === resultado.id ? resultado : s)),
+              prev.map((s) => (s.id === resultado.id ? mergeFullIntoLista(resultado) : s)),
             )
             setRelatorioAberto((prev) =>
               prev
@@ -610,7 +810,7 @@ export default function Solicitacoes() {
       {modalReanaliseAberto && (
         <ModalReanalise
           titulo={modalReanaliseAberto.titulo}
-          tipoRelatorioAtual={modalReanaliseAberto.tipoRelatorio}
+          tipoRelatorioAtual={modalReanaliseAberto.tipoRelatorio ?? undefined}
           tipoAnaliseNome={
             modalReanaliseAberto.tipoAnaliseNomeUsado ||
             modalReanaliseAberto.tipoAnaliseDescricao ||

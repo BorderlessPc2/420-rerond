@@ -26,14 +26,31 @@ export async function listarPlatformMembros(): Promise<PlatformMembroListItem[]>
   return data.membros ?? []
 }
 
-export async function upsertPlatformMembro(payload: UpsertMembroPayload): Promise<{
+export async function checarEmailPlataforma(email: string, ignorarUid?: string): Promise<boolean> {
+  const res = await callable()({ action: 'checarEmail', payload: { email, ignorarUid } })
+  const data = res.data as { existe?: boolean }
+  return Boolean(data.existe)
+}
+
+export async function criarPlatformMembro(payload: UpsertMembroPayload): Promise<{
   uid: string
-  senhaProvisoria?: string
-  created: boolean
+  senhaProvisoria: string
 }> {
-  const res = await callable()({ action: 'upsert', payload })
-  const data = res.data as { uid: string; senhaProvisoria?: string; created?: boolean }
-  return { uid: data.uid, senhaProvisoria: data.senhaProvisoria, created: Boolean(data.created) }
+  const res = await callable()({ action: 'create', payload })
+  const data = res.data as { uid: string; senhaProvisoria?: string }
+  return { uid: data.uid, senhaProvisoria: data.senhaProvisoria ?? '' }
+}
+
+export async function atualizarPlatformMembro(
+  payload: UpsertMembroPayload & { uid: string },
+): Promise<{ uid: string; senhaDefinida: boolean }> {
+  const res = await callable()({ action: 'update', payload })
+  const data = res.data as { uid: string; senhaDefinida?: boolean }
+  return { uid: data.uid, senhaDefinida: Boolean(data.senhaDefinida) }
+}
+
+export async function confirmarTrocaSenha(password: string): Promise<void> {
+  await callable()({ action: 'confirmarTrocaSenha', payload: { password } })
 }
 
 export type PlatformMembroDetalhe = {

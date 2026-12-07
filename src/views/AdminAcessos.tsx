@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Search, Shield, UserPlus } from 'lucide-react'
 import AdminMembroPerfilModal from '../components/admin/AdminMembroPerfilModal'
@@ -13,24 +13,41 @@ import { useAuth } from '../auth/AuthProvider'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import { listContratos, type Contrato } from '../services/gestaoContratos'
 import {
+  atualizarPlatformMembro,
   bootstrapPlatformSuperAdminSelf,
+  checarEmailPlataforma,
+  criarPlatformMembro,
   listarPlatformMembros,
-  upsertPlatformMembro,
   type PlatformMembroListItem,
 } from '../services/platformMembroClient'
+import {
+  emailFormatoValido,
+  formularioValido,
+  MSG_EMAIL_EM_USO,
+  mensagemErroAcesso,
+  ordenarMembros,
+  rascunhoAlterado,
+  rotuloPapel,
+  validarFormAcesso,
+  type ErrosFormAcesso,
+  type FormAcesso,
+} from './adminAcessosForm'
+import ModuloLoadingSkeleton from '../components/loading/ModuloLoadingSkeleton'
 import './AdminAcessos.css'
 
 const MODULOS_FORM = PLATFORM_MODULOS.filter((m) => m.id !== 'admin_acessos')
 
-const formVazio = () => ({
+const formVazio = (): FormAcesso => ({
   email: '',
   displayName: '',
-  role: 'membro' as PlatformRole,
-  modulos: ['gestao_contratos'] as PlatformModuloId[],
-  gestaoContratoIds: [] as string[],
+  role: 'membro',
+  modulos: ['gestao_contratos'],
+  gestaoContratoIds: [],
   ativo: true,
   password: '',
 })
+
+type PassoSenha = { senha: string; origem: 'criar' | 'editar' }
 
 export default function AdminAcessos() {
   const { user } = useAuth()
@@ -38,15 +55,22 @@ export default function AdminAcessos() {
   const [contratos, setContratos] = useState<Contrato[]>([])
   const [membros, setMembros] = useState<PlatformMembroListItem[]>([])
   const [form, setForm] = useState(formVazio)
+  const [formOriginal, setFormOriginal] = useState(formVazio)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [erros, setErros] = useState<ErrosFormAcesso>({})
+  const [emailEmUso, setEmailEmUso] = useState(false)
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busca, setBusca] = useState('')
   const [perfilUid, setPerfilUid] = useState<string | null>(null)
   const [editandoUid, setEditandoUid] = useState<string | null>(null)
   const [formAberto, setFormAberto] = useState(false)
-  const [formOriginal, setFormOriginal] = useState<string>('')
+  const [confirmandoDescarte, setConfirmandoDescarte] = useState(false)
+  const [passoSenha, setPassoSenha] = useState<PassoSenha | null>(null)
+  const [copiado, setCopiado] = useState(false)
+  const [mostrarSenha, setMostrarSenha] = useState(false)
+  const senhaCopiavel = useRef<HTMLInputElement>(null)
 
   const podeGerir = useMemo(
     () => podeGerirMembros(membro, user?.email ?? null),
@@ -55,11 +79,13 @@ export default function AdminAcessos() {
 
   const membrosFiltrados = useMemo(() => {
     const q = busca.trim().toLowerCase()
-    if (!q) return membros
-    return membros.filter((m) => {
-      const hay = `${m.displayName} ${m.email} ${m.role}`.toLowerCase()
-      return hay.includes(q)
-    })
+    const filtrados = q
+      ? membros.filter((m) => {
+          const hay = `${m.displayName} ${m.email} ${m.role} ${rotuloPapel(m.role)}`.toLowerCase()
+          return hay.includes(q)
+        })
+      : membros
+    return ordenarMembros(filtrados)
   }, [membros, busca])
 
   const reload = async () => {
@@ -82,7 +108,7 @@ export default function AdminAcessos() {
         await reload()
         setError('')
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Erro ao carregar administração.')
+        setError(mensagemErroAcesso(err))
       } finally {
         setLoading(false)
       }
@@ -107,60 +133,170 @@ export default function AdminAcessos() {
     }))
   }
 
+  const fecharFormulario = () => {
+    setForm(formVazio())
+    setFormOriginal(formVazio())
+    setEditandoUid(null)
+    setFormAberto(false)
+    setConfirmandoDescarte(false)
+    setPassoSenha(null)
+    setErros({})
+    setEmailEmUso(false)
+    setMostrarSenha(false)
+    setCopiado(false)
+    setError('')
+  }
+
+  const concluirSenha = async () => {
+    const origem = passoSenha?.origem
+    setPassoSenha(null)
+    setCopiado(false)
+    setForm(formVazio())
+    setFormOriginal(formVazio())
+    setEditandoUid(null)
+    setFormAberto(false)
+    setNotice(origem === 'criar' ? 'Conta criada.' : 'Acesso atualizado.')
+    try {
+      await reload()
+    } catch (err) {
+      setError(mensagemErroAcesso(err))
+    }
+  }
+
+  const pedirFechar = () => {
+    if (passoSenha) {
+      void concluirSenha()
+      return
+    }
+    if (rascunhoAlterado(form, formOriginal)) {
+      setConfirmandoDescarte(true)
+      return
+    }
+    fecharFormulario()
+  }
+
+  const abrirNovaConta = () => {
+    const vazio = formVazio()
+    setForm(vazio)
+    setFormOriginal(vazio)
+    setEditandoUid(null)
+    setErros({})
+    setEmailEmUso(false)
+    setError('')
+    setConfirmandoDescarte(false)
+    setPassoSenha(null)
+    setMostrarSenha(false)
+    setFormAberto(true)
+  }
+
+  const abrirEdicao = (m: PlatformMembroListItem) => {
+    const novoForm: FormAcesso = {
+      email: m.email,
+      displayName: m.displayName,
+      role: m.role,
+      modulos: m.modulos,
+      gestaoContratoIds: m.gestaoContratoIds,
+      ativo: m.ativo,
+      password: '',
+    }
+    setForm(novoForm)
+    setFormOriginal(novoForm)
+    setEditandoUid(m.uid)
+    setErros({})
+    setEmailEmUso(false)
+    setError('')
+    setConfirmandoDescarte(false)
+    setPassoSenha(null)
+    setMostrarSenha(false)
+    setFormAberto(true)
+  }
+
+  const aoMudarEmail = (email: string) => {
+    setEmailEmUso(false)
+    setErros((prev) => ({ ...prev, email: undefined }))
+    setForm({ ...form, email })
+  }
+
+  const aoSairEmail = async () => {
+    if (!emailFormatoValido(form.email)) {
+      setEmailEmUso(false)
+      return
+    }
+    try {
+      setEmailEmUso(await checarEmailPlataforma(form.email, editandoUid ?? undefined))
+    } catch {
+      setEmailEmUso(false)
+    }
+  }
+
   const salvar = async (event: React.FormEvent) => {
     event.preventDefault()
-    setSaving(true)
     setError('')
     setNotice('')
+    let emUso = emailEmUso
+    if (emailFormatoValido(form.email)) {
+      try {
+        emUso = await checarEmailPlataforma(form.email, editandoUid ?? undefined)
+        setEmailEmUso(emUso)
+      } catch (err) {
+        setError(mensagemErroAcesso(err))
+        return
+      }
+    }
+    const encontrados = validarFormAcesso(form, {
+      contratosDisponiveis: contratos.length,
+      emailEmUso: emUso,
+    })
+    setErros(encontrados)
+    if (!formularioValido(encontrados)) return
+
+    setSaving(true)
+    const payload = {
+      email: form.email.trim().toLowerCase(),
+      displayName: form.displayName.trim(),
+      role: form.role,
+      modulos: form.modulos,
+      gestaoContratoIds: form.gestaoContratoIds,
+      ativo: form.ativo,
+      password: form.password.trim() || undefined,
+    }
     try {
-      const result = await upsertPlatformMembro({
-        email: form.email,
-        displayName: form.displayName,
-        role: form.role,
-        modulos: form.role === 'membro' ? form.modulos : [],
-        gestaoContratoIds: form.role === 'membro' ? form.gestaoContratoIds : [],
-        ativo: form.ativo,
-        password: form.password || undefined,
-      })
-      await reload()
-      setForm(formVazio())
-      setEditandoUid(null)
-      setFormAberto(false)
-      setFormOriginal('')
-      if (result.senhaProvisoria) {
-        setNotice(
-          `Conta criada. Senha provisória (copie agora): ${result.senhaProvisoria}`,
-        )
+      if (editandoUid) {
+        const result = await atualizarPlatformMembro({ ...payload, uid: editandoUid })
+        if (result.senhaDefinida && payload.password) {
+          setPassoSenha({ senha: payload.password, origem: 'editar' })
+          setCopiado(false)
+        } else {
+          fecharFormulario()
+          setNotice('Acesso atualizado.')
+          await reload()
+        }
       } else {
-        setNotice('Acesso atualizado.')
+        const result = await criarPlatformMembro(payload)
+        setPassoSenha({ senha: result.senhaProvisoria, origem: 'criar' })
+        setCopiado(false)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível salvar.')
+      setError(mensagemErroAcesso(err))
     } finally {
       setSaving(false)
     }
   }
 
-  const cancelarEdicao = () => {
-    setForm(formVazio())
-    setEditandoUid(null)
-    setFormAberto(false)
-    setFormOriginal('')
-    setError('')
+  const copiarSenha = async () => {
+    if (!passoSenha) return
+    try {
+      await navigator.clipboard.writeText(passoSenha.senha)
+      setCopiado(true)
+      window.setTimeout(() => setCopiado(false), 2000)
+    } catch {
+      senhaCopiavel.current?.focus()
+      senhaCopiavel.current?.select()
+    }
   }
-
-  const abrirNovaConta = () => {
-    setForm(formVazio())
-    setEditandoUid(null)
-    setFormOriginal('')
-    setError('')
-    setFormAberto(true)
-  }
-
-  const formAlterado = editandoUid !== null && JSON.stringify(form) !== formOriginal
 
   if (loadingMembro || loading) {
-    return <p className="admin-acessos-loading">Carregando administração…</p>
+    return <ModuloLoadingSkeleton variant="admin" label="Carregando administração de acessos" rowCount={6} />
   }
 
   if (!podeGerir) {
@@ -172,6 +308,22 @@ export default function AdminAcessos() {
       </section>
     )
   }
+
+  const tituloModal = confirmandoDescarte
+    ? 'Descartar alterações?'
+    : passoSenha
+      ? (passoSenha.origem === 'criar' ? 'Conta criada' : 'Senha redefinida')
+      : (editandoUid ? 'Editar acesso' : 'Nova conta')
+
+  const descricaoModal = confirmandoDescarte
+    ? 'As informações preenchidas serão perdidas.'
+    : passoSenha
+      ? (passoSenha.origem === 'criar'
+        ? 'Copie a senha provisória. Ela só aparece agora. No primeiro acesso a pessoa define uma nova.'
+        : 'Copie a senha provisória. Ela só aparece agora. No próximo acesso a pessoa define uma nova.')
+      : (editandoUid
+        ? 'Configure os dados, módulos e contratos visíveis para este perfil.'
+        : 'Preencha os dados e defina os acessos da nova conta.')
 
   return (
     <div className="admin-acessos">
@@ -195,127 +347,191 @@ export default function AdminAcessos() {
 
       <ModalGestao
         open={formAberto}
-        title={editandoUid ? 'Editar acesso' : 'Nova conta'}
-        description={editandoUid ? 'Configure os dados, módulos e contratos visíveis para este perfil.' : 'Preencha os dados e defina os acessos da nova conta.'}
+        title={tituloModal}
+        description={descricaoModal}
         labelledBy="admin-editar-acesso-title"
         describedBy="admin-editar-acesso-desc"
         eyebrow="Acessos da plataforma"
         modalClassName="admin-acessos-editar-modal"
-        initialFocus="close"
-        onClose={cancelarEdicao}
+        initialFocus="content"
+        onClose={pedirFechar}
       >
-      <form className="admin-acessos-form" onSubmit={(e) => void salvar(e)}>
-        <h2>
-          <UserPlus size={18} /> {editandoUid ? 'Configurar perfil' : 'Nova conta'}
-        </h2>
-        <div className="admin-acessos-grid">
-          <label>
-            E-mail
-            <input
-              type="email"
-              required
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-            />
-          </label>
-          <label>
-            Nome
-            <input
-              required
-              value={form.displayName}
-              onChange={(e) => setForm({ ...form, displayName: e.target.value })}
-            />
-          </label>
-          <label>
-            Perfil
-            <select
-              value={form.role}
-              onChange={(e) => setForm({ ...form, role: e.target.value as PlatformRole })}
-            >
-              <option value="membro">Membro (acesso configurável)</option>
-              <option value="admin">Administrador (todos os módulos, exceto promoção super)</option>
-            </select>
-          </label>
-          <label className="admin-acessos-field-full">
-            Senha provisória
-            <span className="admin-acessos-hint-inline">
-              Opcional. Se vazio, o sistema gera uma senha na criação da conta.
-            </span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-            />
-          </label>
-        </div>
-
-        {form.role === 'membro' && (
-          <>
-            <fieldset className="admin-acessos-fieldset">
-              <legend>Módulos visíveis</legend>
-              <div className="admin-acessos-checks">
-                {MODULOS_FORM.map((mod) => (
-                  <label key={mod.id}>
-                    <input
-                      type="checkbox"
-                      checked={form.modulos.includes(mod.id)}
-                      onChange={() => toggleModulo(mod.id)}
-                    />
-                    {mod.label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            {form.modulos.includes('gestao_contratos') && (
-              <fieldset className="admin-acessos-fieldset">
-                <legend>Contratos na gestão</legend>
-                <p className="admin-acessos-hint">
-                  Marque apenas os contratos que a pessoa pode abrir (ex.: Consultoria PAX).
-                </p>
-                <div className="admin-acessos-checks">
-                  {contratos.map((c) => (
-                    <label key={c.id}>
-                      <input
-                        type="checkbox"
-                        checked={form.gestaoContratoIds.includes(c.id)}
-                        onChange={() => toggleContrato(c.id)}
-                      />
-                      {c.nome}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            )}
-          </>
-        )}
-
-        <label className="admin-acessos-inline">
-          <input
-            type="checkbox"
-            checked={form.ativo}
-            onChange={(e) => setForm({ ...form, ativo: e.target.checked })}
-          />
-          Conta ativa
-        </label>
-
-        {editandoUid && (
-          <p className={formAlterado ? 'admin-acessos-form-status admin-acessos-form-status--dirty' : 'admin-acessos-form-status'}>
-            {formAlterado ? 'Há alterações não salvas.' : 'Nenhuma alteração pendente.'}
-          </p>
-        )}
-        <div className="admin-acessos-form-actions">
-          {editandoUid && (
-            <button type="button" className="admin-acessos-cancelar" onClick={cancelarEdicao}>
-              Cancelar
+        {confirmandoDescarte ? (
+          <div className="admin-acessos-descarte">
+            <button type="button" className="admin-acessos-cancelar" onClick={() => setConfirmandoDescarte(false)}>
+              Continuar editando
             </button>
-          )}
-          <button type="submit" disabled={saving}>
-            {saving ? 'Salvando…' : editandoUid ? 'Salvar alterações' : 'Salvar acesso'}
-          </button>
-        </div>
-      </form>
+            <button type="button" className="admin-acessos-descartar" onClick={fecharFormulario}>
+              Descartar
+            </button>
+          </div>
+        ) : passoSenha ? (
+          <div className="admin-acessos-senha-final">
+            <label htmlFor="admin-senha-provisoria">
+              Senha provisória
+              <input
+                id="admin-senha-provisoria"
+                ref={senhaCopiavel}
+                readOnly
+                value={passoSenha.senha}
+              />
+            </label>
+            <div className="admin-acessos-form-actions">
+              <button type="button" className="admin-acessos-cancelar" onClick={() => void copiarSenha()}>
+                {copiado ? 'Copiado' : 'Copiar'}
+              </button>
+              <button type="button" className="admin-acessos-concluir" onClick={() => void concluirSenha()}>
+                Concluir
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form className="admin-acessos-form" noValidate onSubmit={(e) => void salvar(e)}>
+            <div className="admin-acessos-grid">
+              <label>
+                E-mail
+                {editandoUid && (
+                  <span className="admin-acessos-hint-inline">Trocar o e-mail atualiza esta mesma conta.</span>
+                )}
+                <input
+                  id="admin-acesso-email"
+                  type="email"
+                  autoComplete="email"
+                  value={form.email}
+                  aria-invalid={Boolean(erros.email) || undefined}
+                  onChange={(e) => aoMudarEmail(e.target.value)}
+                  onBlur={() => void aoSairEmail()}
+                />
+                {(erros.email || emailEmUso) && (
+                  <span className="admin-acessos-campo-erro" role="alert">
+                    {erros.email || MSG_EMAIL_EM_USO}
+                  </span>
+                )}
+              </label>
+              <label>
+                Nome
+                <input
+                  value={form.displayName}
+                  aria-invalid={Boolean(erros.displayName) || undefined}
+                  onChange={(e) => setForm({ ...form, displayName: e.target.value })}
+                />
+                {erros.displayName && <span className="admin-acessos-campo-erro" role="alert">{erros.displayName}</span>}
+              </label>
+              {form.role === 'super_admin' ? (
+                <p className="admin-acessos-papel-fixo">
+                  Perfil
+                  <strong>Super administrador</strong>
+                </p>
+              ) : (
+                <label>
+                  Perfil
+                  <select
+                    value={form.role}
+                    onChange={(e) => setForm({ ...form, role: e.target.value as PlatformRole })}
+                  >
+                    <option value="membro">Membro (acesso configurável)</option>
+                    <option value="admin">Administrador (todos os módulos, exceto promoção super)</option>
+                  </select>
+                </label>
+              )}
+              <label className="admin-acessos-field-full">
+                Senha provisória
+                <span className="admin-acessos-hint-inline">
+                  {editandoUid
+                    ? 'Em branco, a senha atual permanece. Se preencher, a pessoa terá de definir outra no próximo acesso.'
+                    : 'Opcional. Em branco, o sistema gera uma senha provisória de pelo menos 8 caracteres.'}
+                </span>
+                <span className="admin-acessos-senha-linha">
+                  <input
+                    type={mostrarSenha ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    placeholder="Mínimo de 8 caracteres"
+                    value={form.password}
+                    aria-invalid={Boolean(erros.password) || undefined}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  />
+                  <button type="button" className="admin-acessos-mostrar-senha" onClick={() => setMostrarSenha((v) => !v)}>
+                    {mostrarSenha ? 'Ocultar' : 'Mostrar'}
+                  </button>
+                </span>
+                {erros.password && <span className="admin-acessos-campo-erro" role="alert">{erros.password}</span>}
+              </label>
+            </div>
+
+            {form.role === 'admin' && (
+              <p className="admin-acessos-hint">Administrador enxerga todos os módulos e contratos.</p>
+            )}
+
+            {form.role === 'membro' && (
+              <>
+                <fieldset className="admin-acessos-fieldset">
+                  <legend>Módulos visíveis</legend>
+                  <div className="admin-acessos-checks">
+                    {MODULOS_FORM.map((mod) => (
+                      <label key={mod.id}>
+                        <input
+                          type="checkbox"
+                          checked={form.modulos.includes(mod.id)}
+                          onChange={() => toggleModulo(mod.id)}
+                        />
+                        {mod.label}
+                      </label>
+                    ))}
+                  </div>
+                  {erros.modulos && <p className="admin-acessos-campo-erro" role="alert">{erros.modulos}</p>}
+                </fieldset>
+
+                {form.modulos.includes('gestao_contratos') && (
+                  <fieldset className="admin-acessos-fieldset">
+                    <legend>Contratos na gestão</legend>
+                    <p className="admin-acessos-hint">
+                      Marque apenas os contratos que a pessoa pode abrir (ex.: Consultoria PAX).
+                    </p>
+                    {contratos.length === 0 ? (
+                      <p className="admin-acessos-campo-erro" role="alert">
+                        Não há contratos cadastrados. Cadastre um contrato ou desmarque Gestão de contratos.
+                      </p>
+                    ) : (
+                      <div className="admin-acessos-checks">
+                        {contratos.map((c) => (
+                          <label key={c.id}>
+                            <input
+                              type="checkbox"
+                              checked={form.gestaoContratoIds.includes(c.id)}
+                              onChange={() => toggleContrato(c.id)}
+                            />
+                            {c.nome}
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    {erros.contratos && contratos.length > 0 && (
+                      <p className="admin-acessos-campo-erro" role="alert">{erros.contratos}</p>
+                    )}
+                  </fieldset>
+                )}
+              </>
+            )}
+
+            <label className="admin-acessos-inline">
+              <input
+                type="checkbox"
+                checked={form.ativo}
+                onChange={(e) => setForm({ ...form, ativo: e.target.checked })}
+              />
+              Conta ativa
+            </label>
+
+            <div className="admin-acessos-form-actions">
+              <button type="button" className="admin-acessos-cancelar" onClick={pedirFechar}>
+                Cancelar
+              </button>
+              <button type="submit" disabled={saving || emailEmUso}>
+                {saving ? 'Salvando…' : editandoUid ? 'Salvar alterações' : 'Salvar acesso'}
+              </button>
+            </div>
+          </form>
+        )}
       </ModalGestao>
 
       <section className="admin-acessos-lista-section">
@@ -346,35 +562,19 @@ export default function AdminAcessos() {
                   className="admin-acessos-lista-main"
                   onClick={() => setPerfilUid(m.uid)}
                 >
-                  <strong>{m.displayName}</strong>
+                  <strong>
+                    {m.displayName}
+                    {m.ativo === false && <span className="admin-acessos-inativa">Inativa</span>}
+                  </strong>
                   <span>{m.email}</span>
-                  <span>{m.role}</span>
+                  <span>{rotuloPapel(m.role)}</span>
                   <span>
                     {m.role === 'membro'
                       ? `${m.modulos.length} módulo(s) · ${m.gestaoContratoIds.length} contrato(s)`
                       : 'Acesso ampliado'}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  className="admin-acessos-edit"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    const novoForm = {
-                      email: m.email,
-                      displayName: m.displayName,
-                      role: m.role,
-                      modulos: m.modulos,
-                      gestaoContratoIds: m.gestaoContratoIds,
-                      ativo: m.ativo,
-                      password: '',
-                    }
-                    setForm(novoForm)
-                    setFormOriginal(JSON.stringify(novoForm))
-                    setEditandoUid(m.uid)
-                    setFormAberto(true)
-                  }}
-                >
+                <button type="button" className="admin-acessos-edit" onClick={() => abrirEdicao(m)}>
                   Editar
                 </button>
               </li>

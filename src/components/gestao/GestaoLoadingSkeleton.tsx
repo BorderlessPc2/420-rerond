@@ -1,3 +1,5 @@
+import '../loading/ModuloLoadingSkeleton.css'
+
 type GestaoSkeletonVariant = 'contratos' | 'detalhe' | 'lista' | 'planejamento' | 'cronograma' | 'mapa'
 
 export default function GestaoLoadingSkeleton({ variant, label = 'Carregando dados' }: { variant: GestaoSkeletonVariant; label?: string }) {

@@ -169,7 +169,7 @@
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, #0f2f73 0%, #2357c4 55%, #f1b726 100%);
-  transition: width 280ms ease-out;
+  transition: width 400ms linear;
 }
 
 .apo-bar-glow {

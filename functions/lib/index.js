@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.adminPlatformMembro = exports.formatarRelatorioComplementos = exports.continueAnaliseJob = exports.watchdogAnaliseJobs = exports.processAnaliseJob = exports.gerenciarFilaAnalise = exports.analisarSolicitacao = void 0;
+exports.listSolicitacoesLeve = exports.adminPlatformMembro = exports.formatarRelatorioComplementos = exports.continueAnaliseJob = exports.watchdogAnaliseJobs = exports.processAnaliseJob = exports.gerenciarFilaAnalise = exports.analisarSolicitacao = void 0;
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
 const storage_1 = require("firebase-admin/storage");
@@ -9,6 +9,7 @@ const firestore_2 = require("firebase-functions/v2/firestore");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const params_1 = require("firebase-functions/params");
 const platformMembros_1 = require("./platformMembros");
+const solicitacoesLista_1 = require("./solicitacoesLista");
 const openaiService_1 = require("./services/openaiService");
 const normasService_1 = require("./services/normasService");
 const prompts_1 = require("./config/prompts");
@@ -812,4 +813,9 @@ exports.adminPlatformMembro = (0, https_1.onCall)({
     timeoutSeconds: 60,
     memory: "256MiB",
 }, async (request) => (0, platformMembros_1.handleAdminPlatformMembro)(request));
+exports.listSolicitacoesLeve = (0, https_1.onCall)({
+    region: "southamerica-east1",
+    timeoutSeconds: 60,
+    memory: "256MiB",
+}, async (request) => (0, solicitacoesLista_1.handleListSolicitacoesLeve)(request));
 //# sourceMappingURL=index.js.map

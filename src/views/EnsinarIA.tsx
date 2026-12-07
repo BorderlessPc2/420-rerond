@@ -49,6 +49,7 @@ import {
   newParId,
 } from '../utils/goldenCasePrompt'
 import { safeLearningUrl } from '../utils/safeLearningUrl'
+import ModuloLoadingSkeleton from '../components/loading/ModuloLoadingSkeleton'
 import './EnsinarIA.css'
 
 type HubTab = 'casos' | 'novo' | 'feedback' | 'preview'
@@ -73,6 +74,7 @@ const WIZARD_LABELS = ['Tipo', 'Errado × certo', 'Documentos', 'Revisão'] as c
 
 export default function EnsinarIA() {
   const [tab, setTab] = useState<HubTab>('casos')
+  const [carregandoInicial, setCarregandoInicial] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [tipos, setTipos] = useState<TipoAnalise[]>([])
@@ -117,9 +119,9 @@ export default function EnsinarIA() {
   }
 
   useEffect(() => {
-    void reload().catch((err) =>
-      setError(err instanceof Error ? err.message : 'Erro ao carregar hub Ensinar a IA.'),
-    )
+    void reload()
+      .catch((err) => setError(err instanceof Error ? err.message : 'Erro ao carregar hub Ensinar a IA.'))
+      .finally(() => setCarregandoInicial(false))
   }, [])
 
   // Sugere código só quando o tipo do wizard muda (não a cada reload da lista).
@@ -258,6 +260,10 @@ export default function EnsinarIA() {
       taxaAprovacao,
     }
   }, [goldens, feedbacks, tipos])
+
+  if (carregandoInicial) {
+    return <ModuloLoadingSkeleton variant="ensinar-ia" label="Carregando Ensinar a IA" rowCount={5} />
+  }
 
   return (
     <div className="ensinar-ia">

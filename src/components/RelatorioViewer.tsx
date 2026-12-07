@@ -7,9 +7,12 @@ import ChecklistConformidadeView from './ChecklistConformidadeView'
 import RelatorioConformidadeView from './RelatorioConformidadeView'
 import AnaliseProgressOverlay from './AnaliseProgressOverlay'
 import type { ComplementoChecklistItem, ConferenciaInput, DadosExtraidosAnalise, SolicitacaoWithFiles, TipoRelatorio } from '../models/Solicitacao'
-import type { AnaliseVersao } from '../models/AnaliseVersao'
 import { formatarRelatorioComplementos } from '../services/solicitacao/solicitacaoService'
-import { listAnaliseVersoes } from '../services/analiseVersao/analiseVersaoService'
+import {
+  getAnaliseVersao,
+  listAnaliseVersoesMeta,
+  type AnaliseVersaoMeta,
+} from '../services/analiseVersao/analiseVersaoService'
 import {
   getTipoProjetoNome,
   parseComplementosChecklist,
@@ -166,9 +169,10 @@ export default function RelatorioViewer({
   const [complementosAtual, setComplementosAtual] = useState(complementosChecklist)
   const [gerando, setGerando] = useState(false)
   const [erroGeracao, setErroGeracao] = useState<string | null>(null)
-  const [versoes, setVersoes] = useState<AnaliseVersao[]>([])
+  const [versoesMeta, setVersoesMeta] = useState<AnaliseVersaoMeta[]>([])
   const [versaoSelecionada, setVersaoSelecionada] = useState<number | 'atual'>('atual')
   const [carregandoVersoes, setCarregandoVersoes] = useState(false)
+  const [carregandoVersaoHistorica, setCarregandoVersaoHistorica] = useState(false)
   const overlayDismiss = useOverlayDismiss(onClose)
 
   useEffect(() => {
@@ -183,14 +187,14 @@ export default function RelatorioViewer({
 
   useEffect(() => {
     if (!solicitacaoId) {
-      setVersoes([])
+      setVersoesMeta([])
       return
     }
     let cancelled = false
     setCarregandoVersoes(true)
-    listAnaliseVersoes(solicitacaoId)
+    listAnaliseVersoesMeta(solicitacaoId)
       .then((items) => {
-        if (!cancelled) setVersoes(items)
+        if (!cancelled) setVersoesMeta(items)
       })
       .finally(() => {
         if (!cancelled) setCarregandoVersoes(false)
@@ -204,11 +208,11 @@ export default function RelatorioViewer({
     if (typeof analiseVersaoAtual === 'number' && analiseVersaoAtual > 0) {
       return analiseVersaoAtual
     }
-    if (versoes.length > 0) {
-      return Math.max(...versoes.map((v) => v.versao))
+    if (versoesMeta.length > 0) {
+      return Math.max(...versoesMeta.map((v) => v.versao))
     }
     return null
-  }, [analiseVersaoAtual, versoes])
+  }, [analiseVersaoAtual, versoesMeta])
 
   const visualizandoHistorico = versaoSelecionada !== 'atual'
 
@@ -224,15 +228,20 @@ export default function RelatorioViewer({
       return
     }
     const n = Number(value)
-    const snap = versoes.find((v) => v.versao === n)
-    if (!snap) return
-    setVersaoSelecionada(n)
-    setParecerAtual(snap.parecerTecnico ?? undefined)
-    setRelatorioAtual(snap.relatorioIA || '')
-    setChecklistAtual(snap.checklistConformidade ?? undefined)
-    setComplementosAtual(undefined)
-    setDadosExtraidosAtual(undefined)
-    setConferenciaAtual(undefined)
+    if (!solicitacaoId || !Number.isFinite(n)) return
+    setCarregandoVersaoHistorica(true)
+    void getAnaliseVersao(solicitacaoId, n)
+      .then((snap) => {
+        if (!snap) return
+        setVersaoSelecionada(n)
+        setParecerAtual(snap.parecerTecnico ?? undefined)
+        setRelatorioAtual(snap.relatorioIA || '')
+        setChecklistAtual(snap.checklistConformidade ?? undefined)
+        setComplementosAtual(undefined)
+        setDadosExtraidosAtual(undefined)
+        setConferenciaAtual(undefined)
+      })
+      .finally(() => setCarregandoVersaoHistorica(false))
   }
 
   const conformidadeItems = checklistAtual
@@ -397,7 +406,7 @@ export default function RelatorioViewer({
   }
 
   const showTabs = hasDualView || hasRelatorioPdf
-  const mostrarSeletorVersao = Boolean(solicitacaoId) && (versoes.length > 0 || versaoAtualNumero)
+  const mostrarSeletorVersao = Boolean(solicitacaoId) && (versoesMeta.length > 0 || versaoAtualNumero)
 
   const renderRelatorioPdf = () => {
     if (!hasRelatorioPdf || !conformidadeItems) return null
@@ -489,11 +498,12 @@ export default function RelatorioViewer({
                   className="relatorio-versao-select"
                   value={versaoSelecionada === 'atual' ? 'atual' : String(versaoSelecionada)}
                   onChange={(e) => handleSelecionarVersao(e.target.value)}
+                  disabled={carregandoVersaoHistorica}
                 >
                   <option value="atual">
                     Atual{versaoAtualNumero ? ` (v${versaoAtualNumero})` : ''}
                   </option>
-                  {versoes
+                  {versoesMeta
                     .filter((v) => v.versao !== versaoAtualNumero)
                     .map((v) => (
                       <option key={v.id} value={String(v.versao)}>
@@ -501,10 +511,12 @@ export default function RelatorioViewer({
                         {v.createdAt
                           ? ` — ${v.createdAt.toLocaleString('pt-BR')}`
                           : ''}
-                        {v.promptCustomizado ? ' · instrução' : ''}
                       </option>
                     ))}
                 </select>
+                {carregandoVersaoHistorica && (
+                  <span className="relatorio-viewer-tipo">Carregando versão…</span>
+                )}
               </div>
             )
           )}

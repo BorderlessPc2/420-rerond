@@ -15,20 +15,23 @@ import {
   Building2,
   ImagePlus,
 } from 'lucide-react'
-import { getAllSolicitacoes } from '../services/solicitacao/solicitacaoService'
+import {
+  getSolicitacoesListaTodas,
+  type SolicitacaoListaItem,
+} from '../services/solicitacao/solicitacaoService'
 import { uploadLogoConcessionaria } from '../services/relatorio/relatorioConformidadeService'
 import {
   addConcessionaria,
   loadConcessionarias,
   type ConcessionariaCadastrada,
 } from '../utils/concessionariasStorage'
-import type { SolicitacaoWithFiles } from '../models/Solicitacao'
 import { useOverlayDismiss } from '../hooks/useOverlayDismiss'
+import ModuloLoadingSkeleton from '../components/loading/ModuloLoadingSkeleton'
 import './Dashboard.css'
 
 export default function Dashboard() {
   const navigate = useNavigate()
-  const [solicitacoes, setSolicitacoes] = useState<SolicitacaoWithFiles[]>([])
+  const [solicitacoes, setSolicitacoes] = useState<SolicitacaoListaItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [statusFiltro, setStatusFiltro] = useState<
@@ -54,7 +57,7 @@ export default function Dashboard() {
     try {
       setLoading(true)
       setError(null)
-      const data = await getAllSolicitacoes()
+      const data = await getSolicitacoesListaTodas({ pageSize: 50 })
       setSolicitacoes(data)
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Erro ao carregar dados.'
@@ -239,14 +242,7 @@ export default function Dashboard() {
   }
 
   if (loading) {
-    return (
-      <div className="dashboard-container">
-        <div className="dashboard-loading">
-          <div className="dashboard-spinner" />
-          <p>Carregando dashboard...</p>
-        </div>
-      </div>
-    )
+    return <ModuloLoadingSkeleton variant="dashboard" label="Carregando dashboard" />
   }
 
   return (
