@@ -11,7 +11,7 @@ Documento para registro interno do que foi entregue no dia: **importação Midia
 | Importação planilha Midialand | 30 protocolos, 290 pontos no contrato `FvVpj6naZdMkkUaHPvd7` | Concluído (Firestore) |
 | Coordenadas X/Y (UTM) na importação | Conversão UTM → WGS84 por UF | Código + deploy hosting |
 | Build frontend | JSX/`SelectDropdown` corrompidos corrigidos | `npm run build` OK |
-| Cloud Functions | Trigger Storage `preprocessSolicitacaoDocument` (us-east1), serviços de índice PDF | Build OK; deploy pendente do operador |
+| Cloud Functions | Trigger Storage `preprocessSolicitacaoDocument` (us-east1), reindex callable, trigger `arquivosMeta` | Deploy concluído (commits `3d4ece3`, `b17f83f`) |
 | Script CLI importação | `npm run import:gestao-planilha` | Disponível |
 
 ---
@@ -162,6 +162,17 @@ functions/src/services/reindexSolicitacaoDocumentos.ts
 functions/src/index.ts (preprocessSolicitacaoDocument)
 docs/RELATORIO-IMPLEMENTACAO-2026-12-08.md
 ```
+
+---
+
+## 9. Git e deploy (08/12/2026)
+
+| Ação | Detalhe |
+|------|---------|
+| Commits | `3d4ece3` (feat gestão/import/índice), `b17f83f` (callables reindex) |
+| Push | `origin/main` — https://github.com/BorderlessPc2/420-rerond |
+| Hosting | https://rerond-c747b.web.app |
+| Functions | Todas atualizadas, incl. `preprocessSolicitacaoDocument` (us-east1) |
 
 ---
 
