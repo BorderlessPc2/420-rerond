@@ -11,6 +11,7 @@ import type { Etapa, Ponto, Situacao } from '../../services/gestaoContratos'
 import type { StatusPersonalizado } from '../../services/gestaoStatusCatalogo'
 import { isFormatoStatusCustom, rotuloStatusProtocolo } from '../../services/gestaoStatusCatalogo'
 import { rotuloEtapaDashboard, type GestaoDashboardConfig } from '../../services/gestaoDashboardConfig'
+import SelectDropdown from '../ui/selectDropdown'
 
 type GestaoTransicaoComposerProps = {
   etapaAtual: Etapa
@@ -129,26 +130,25 @@ export default function GestaoTransicaoComposer({
         </div>
       </div>
       <div className="gestao-transicao-fields">
-        <label>
-          Etapa
-          <select name="etapa" value={etapa} onChange={(event) => onEtapaChange(event.target.value as Etapa)}>
-            {etapasPermitidas.map((item) => (
-              <option value={item} key={item}>
-                {rotuloEtapa(item)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Situação
-          <select name="status" value={status} onChange={(event) => onStatusChange(event.target.value)}>
-            {situacoesAlcancaveis.map((entry) => (
-              <option value={entry.situacao} key={entry.situacao} disabled={!entry.disponivel} title={entry.motivo ?? undefined}>
-                {rotulo(entry.situacao)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectDropdown
+          id="gestao-transicao-etapa"
+          label="Etapa"
+          value={etapa}
+          onChange={(value) => onEtapaChange(value as Etapa)}
+          options={etapasPermitidas.map((item) => ({ value: item, label: rotuloEtapa(item) }))}
+        />
+        <SelectDropdown
+          id="gestao-transicao-status"
+          label="Situação"
+          value={String(status)}
+          onChange={onStatusChange}
+          options={situacoesAlcancaveis.map((entry) => ({
+            value: entry.situacao,
+            label: rotulo(entry.situacao),
+            disabled: !entry.disponivel,
+            title: entry.motivo ?? undefined,
+          }))}
+        />
       </div>
       {descricao.para.etapa === 'concluido' && descricao.pontosSemResultado > 0 ? (
         <p className="gestao-error gestao-transicao-feedback" role="alert">

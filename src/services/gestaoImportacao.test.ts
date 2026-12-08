@@ -83,6 +83,27 @@ describe('importação de planilhas', () => {
     expect(pontos).toHaveLength(2)
     expect(pontos[0]).toMatchObject({ codigo: 'P1', concessionaria: 'Eco', rodovia: 'BR-101' })
   })
+  it('importa pontos com colunas X/Y em UTM sem erro de coordenadas', () => {
+    const preview = agruparLinhasImportacao([
+      {
+        linha: 2,
+        titulo_protocolo: 'PPU Teste',
+        concessionaria: 'EPR Litoral Pioneiro',
+        rodovia: 'BR-277',
+        numero_protocolo: '20260529-0001',
+        codigo_ponto: '621001',
+        estado: 'PR',
+        km: '100',
+        X: 452651,
+        Y: 7194926,
+        precisao: 'Confirmada',
+      },
+    ])
+    expect(preview.linhasInvalidas).toEqual([])
+    expect(preview.protocolos[0].pontos[0].latitude).toBeDefined()
+    expect(preview.protocolos[0].pontos[0].longitude).toBeDefined()
+    expect(preview.protocolos[0].pontos[0].precisao).toBe('confirmada')
+  })
   it('mescla rascunho substituindo códigos repetidos', () => {
     const merged = mesclarPontosRascunho(
       [{ codigo: 'P1', estado: 'ES', km: '1', tipo: 'nova_implantacao', concessionaria: 'Eco', rodovia: 'BR-101' }],

@@ -12,6 +12,12 @@ function parseTipo(id, raw) {
     const requisitosRaw = Array.isArray(raw.requisitos)
         ? raw.requisitos
         : [];
+    const padraoRaw = raw.tipoRelatorioPadrao ?? seed?.tipoRelatorioPadrao;
+    const tipoRelatorioPadrao = padraoRaw === "pit" || padraoRaw === "obra_per" || padraoRaw === "obra_nao_per"
+        ? padraoRaw
+        : padraoRaw === null
+            ? null
+            : seed?.tipoRelatorioPadrao ?? undefined;
     return {
         id,
         nome: String(raw.nome ?? seed?.nome ?? id),
@@ -21,6 +27,7 @@ function parseTipo(id, raw) {
         finalidade: raw.finalidade
             ? String(raw.finalidade)
             : seed?.finalidade,
+        tipoRelatorioPadrao,
         normasFontes: seed?.normasFontes?.length
             ? seed.normasFontes
             : Array.isArray(raw.normasFontes)

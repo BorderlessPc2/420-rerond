@@ -29,6 +29,7 @@ import { contratoFromModel, contratoVazio, tituloContratoGestao } from './gestao
 import { nomeGestao } from './gestaoUi'
 import { acessoTotalGestaoContratos, gestaoContratoVisivel } from '../config/platformAcesso'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
+import SelectDropdown from '../components/ui/selectDropdown'
 import './GestaoContratos.css'
 
 type ModoImportacaoContrato = 'nenhum' | 'planilha_completa' | 'protocolo_inicial'
@@ -482,13 +483,18 @@ export default function GestaoContratos() {
                   onChange={(event) => setBusca(event.target.value)}
                 />
               </label>
-              <label className="gestao-contracts-sort">
-                <span>Ordenar</span>
-                <select value={ordenacao} onChange={(event) => setOrdenacao(event.target.value as typeof ordenacao)}>
-                  <option value="nome">Nome</option>
-                  <option value="recente">Atualização recente</option>
-                </select>
-              </label>
+              <div className="gestao-contracts-sort">
+                <SelectDropdown
+                  id="gestao-contratos-ordenacao"
+                  label="Ordenar"
+                  value={ordenacao}
+                  onChange={(value) => setOrdenacao(value as typeof ordenacao)}
+                  options={[
+                    { value: 'nome', label: 'Nome' },
+                    { value: 'recente', label: 'Atualização recente' },
+                  ]}
+                />
+              </div>
             </div>
           )}
         </div>

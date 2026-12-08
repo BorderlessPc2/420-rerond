@@ -4,6 +4,8 @@ import { getStorage } from "firebase-admin/storage";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
+import { onObjectFinalized } from "firebase-functions/v2/storage";
+import { preprocessSolicitacaoStorageObject } from "./services/solicitacaoDocumentPreprocess";
 import { defineSecret, defineString } from "firebase-functions/params";
 import { handleAdminPlatformMembro } from "./platformMembros";
 import { handleListSolicitacoesLeve } from "./solicitacoesLista";
@@ -1025,6 +1027,23 @@ export const formatarRelatorioComplementos = onCall(
       updatedAt: updatedData.updatedAt?.toDate?.()?.toISOString() ?? null,
       analisadoEm: updatedData.analisadoEm?.toDate?.()?.toISOString() ?? null,
     };
+  },
+);
+
+/** Bucket em us-east1 — trigger na mesma região (não usar southamerica-east1). */
+export const preprocessSolicitacaoDocument = onObjectFinalized(
+  {
+    bucket: "rerond-c747b.firebasestorage.app",
+    region: "us-east1",
+    timeoutSeconds: 120,
+    memory: "512MiB",
+  },
+  async (event) => {
+    const storagePath = event.data.name;
+    const bucketName = event.data.bucket;
+    if (!storagePath || !bucketName) return;
+    const sizeBytes = Number(event.data.size ?? 0);
+    await preprocessSolicitacaoStorageObject({ storagePath, bucketName, sizeBytes });
   },
 );
 

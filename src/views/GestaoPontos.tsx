@@ -235,17 +235,16 @@ export default function GestaoPontos() {
         onClose={() => setCreating(false)}
       >
         <form className="gestao-form gestao-form-grid" onSubmit={(event) => void save(event)}>
-          <label>
-            Protocolo
-            <select name="protocolo" required value={protocoloId} onChange={(e) => setProtocoloId(e.target.value)}>
-              <option value="">Selecione um protocolo</option>
-              {protocolos.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.titulo} · {p.rodovia}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SelectDropdown
+            id="gestao-novo-ponto-protocolo"
+            label="Protocolo"
+            value={protocoloId}
+            onChange={setProtocoloId}
+            options={[
+              { value: '', label: 'Selecione um protocolo' },
+              ...protocolos.map((p) => ({ value: p.id, label: `${p.titulo} · ${p.rodovia}` })),
+            ]}
+          />
           {protocolos.length === 0 && <p className="gestao-error">Crie um protocolo antes de cadastrar pontos.</p>}
           <label>
             Código
@@ -259,13 +258,16 @@ export default function GestaoPontos() {
             Quilômetro
             <input name="km" required value={km} onChange={(e) => setKm(e.target.value)} />
           </label>
-          <label>
-            Classificação
-            <select name="tipo" value={tipo} onChange={(e) => setTipo(e.target.value as Ponto['tipo'])}>
-              <option value="nova_implantacao">Nova implantação</option>
-              <option value="regularizacao">Regularização (já instalado)</option>
-            </select>
-          </label>
+          <SelectDropdown
+            id="gestao-novo-ponto-tipo"
+            label="Classificação"
+            value={tipo}
+            onChange={(value) => setTipo(value as Ponto['tipo'])}
+            options={[
+              { value: 'nova_implantacao', label: 'Nova implantação' },
+              { value: 'regularizacao', label: 'Regularização (já instalado)' },
+            ]}
+          />
           <label>
             Latitude (° decimal)
             <input name="latitude" type="number" step="any" value={latitude} onChange={(e) => setLatitude(e.target.value)} />
@@ -283,13 +285,16 @@ export default function GestaoPontos() {
               </small>
             </p>
           ) : null}
-          <label>
-            Precisão
-            <select name="precisao" value={precisao} onChange={(e) => setPrecisao(e.target.value as Ponto['precisao'])}>
-              <option value="confirmada">Confirmada</option>
-              <option value="aproximada">Aproximada</option>
-            </select>
-          </label>
+          <SelectDropdown
+            id="gestao-novo-ponto-precisao"
+            label="Precisão"
+            value={precisao ?? 'confirmada'}
+            onChange={(value) => setPrecisao(value as Ponto['precisao'])}
+            options={[
+              { value: 'confirmada', label: 'Confirmada' },
+              { value: 'aproximada', label: 'Aproximada' },
+            ]}
+          />
           <div className="gestao-form-footer">
             <button type="submit" disabled={saving}>{saving ? 'Salvando…' : 'Criar ponto'}</button>
           </div>

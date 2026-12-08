@@ -74,6 +74,11 @@ export type SolicitacaoListaItem = {
   goldenCaseIdsInjetados?: string[] | null
   feedbackIdsInjetados?: string[] | null
   complementosChecklist?: string | null
+  documentIndexSummary?: {
+    readyCount?: number
+    processingCount?: number
+  } | null
+  pdfCount?: number
 }
 
 export function podeMostrarRelatorio(

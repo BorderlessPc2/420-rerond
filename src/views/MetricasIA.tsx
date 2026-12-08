@@ -381,6 +381,17 @@ export default function MetricasIA() {
         </div>
         <div className="metricas-ia-card">
           <Clock3 size={20} />
+          <span>
+            {formatMs(
+              metricas.length
+                ? metricas.reduce((acc, row) => acc + row.duracaoMediaMs, 0) / metricas.length
+                : 0,
+            )}
+          </span>
+          <p>Tempo médio (telemetria)</p>
+        </div>
+        <div className="metricas-ia-card">
+          <Clock3 size={20} />
           <span>{formatMs(duracaoMedia)}</span>
           <p>Duração média</p>
         </div>

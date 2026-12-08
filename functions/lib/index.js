@@ -1,12 +1,14 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.listSolicitacoesLeve = exports.adminPlatformMembro = exports.formatarRelatorioComplementos = exports.continueAnaliseJob = exports.watchdogAnaliseJobs = exports.processAnaliseJob = exports.gerenciarFilaAnalise = exports.analisarSolicitacao = void 0;
+exports.listSolicitacoesLeve = exports.adminPlatformMembro = exports.preprocessSolicitacaoDocument = exports.formatarRelatorioComplementos = exports.continueAnaliseJob = exports.watchdogAnaliseJobs = exports.processAnaliseJob = exports.gerenciarFilaAnalise = exports.analisarSolicitacao = void 0;
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
 const storage_1 = require("firebase-admin/storage");
 const https_1 = require("firebase-functions/v2/https");
 const firestore_2 = require("firebase-functions/v2/firestore");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
+const storage_2 = require("firebase-functions/v2/storage");
+const solicitacaoDocumentPreprocess_1 = require("./services/solicitacaoDocumentPreprocess");
 const params_1 = require("firebase-functions/params");
 const platformMembros_1 = require("./platformMembros");
 const solicitacoesLista_1 = require("./solicitacoesLista");
@@ -807,6 +809,20 @@ exports.formatarRelatorioComplementos = (0, https_1.onCall)({
         updatedAt: updatedData.updatedAt?.toDate?.()?.toISOString() ?? null,
         analisadoEm: updatedData.analisadoEm?.toDate?.()?.toISOString() ?? null,
     };
+});
+/** Bucket em us-east1 — trigger na mesma região (não usar southamerica-east1). */
+exports.preprocessSolicitacaoDocument = (0, storage_2.onObjectFinalized)({
+    bucket: "rerond-c747b.firebasestorage.app",
+    region: "us-east1",
+    timeoutSeconds: 120,
+    memory: "512MiB",
+}, async (event) => {
+    const storagePath = event.data.name;
+    const bucketName = event.data.bucket;
+    if (!storagePath || !bucketName)
+        return;
+    const sizeBytes = Number(event.data.size ?? 0);
+    await (0, solicitacaoDocumentPreprocess_1.preprocessSolicitacaoStorageObject)({ storagePath, bucketName, sizeBytes });
 });
 exports.adminPlatformMembro = (0, https_1.onCall)({
     region: "southamerica-east1",

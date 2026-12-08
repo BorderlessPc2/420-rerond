@@ -14,6 +14,7 @@ export type TipoAnaliseFirestore = {
   categoria: string;
   descricao: string;
   finalidade?: string;
+  tipoRelatorioPadrao?: "pit" | "obra_per" | "obra_nao_per" | null;
   normasFontes: string[];
   documentosSugeridos: string[];
   requisitos: RequisitoTipoAnalise[];
@@ -34,6 +35,14 @@ function parseTipo(
   const requisitosRaw = Array.isArray(raw.requisitos)
     ? (raw.requisitos as RequisitoTipoAnalise[])
     : [];
+  const padraoRaw = raw.tipoRelatorioPadrao ?? seed?.tipoRelatorioPadrao;
+  const tipoRelatorioPadrao =
+    padraoRaw === "pit" || padraoRaw === "obra_per" || padraoRaw === "obra_nao_per"
+      ? padraoRaw
+      : padraoRaw === null
+        ? null
+        : seed?.tipoRelatorioPadrao ?? undefined;
+
   return {
     id,
     nome: String(raw.nome ?? seed?.nome ?? id),
@@ -43,6 +52,7 @@ function parseTipo(
     finalidade: raw.finalidade
       ? String(raw.finalidade)
       : seed?.finalidade,
+    tipoRelatorioPadrao,
     normasFontes: seed?.normasFontes?.length
       ? seed.normasFontes
       : Array.isArray(raw.normasFontes)

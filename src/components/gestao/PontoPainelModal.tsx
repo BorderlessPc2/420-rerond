@@ -16,6 +16,7 @@ import { nomeGestao } from '../../views/gestaoUi'
 import GestaoEtapaStepper from './GestaoEtapaStepper'
 import type { PontoPainelTab } from './pontoPainelTypes'
 import { resumoCoordenadasPonto } from '../../utils/gestaoCoordenadas'
+import SelectDropdown from '../ui/selectDropdown'
 
 function SaveButton({ saving, state, label, disabled = false }: { saving: boolean; state?: 'success' | 'error'; label: string; disabled?: boolean }) {
   return <button type="submit" className={`gestao-save-button${state ? ` gestao-save-button-${state}` : ''}`} disabled={disabled || saving}>{saving ? 'Salvando…' : state === 'success' ? '✓ Salvo' : state === 'error' ? '× Não salvou' : label}</button>
@@ -257,13 +258,16 @@ export default function PontoPainelModal({
               Quilômetro
               <input name="km" required value={editKm} onChange={(e) => setEditKm(e.target.value)} />
             </label>
-            <label>
-              Classificação
-              <select name="tipo" value={editTipo} onChange={(e) => setEditTipo(e.target.value as Ponto['tipo'])}>
-                <option value="nova_implantacao">Nova implantação</option>
-                <option value="regularizacao">Regularização</option>
-              </select>
-            </label>
+            <SelectDropdown
+              id="gestao-painel-tipo"
+              label="Classificação"
+              value={editTipo}
+              onChange={(value) => setEditTipo(value as Ponto['tipo'])}
+              options={[
+                { value: 'nova_implantacao', label: 'Nova implantação' },
+                { value: 'regularizacao', label: 'Regularização' },
+              ]}
+            />
             <label>
               Latitude (° decimal)
               <input name="latitude" type="number" step="any" value={editLatitude} onChange={(e) => setEditLatitude(e.target.value)} />
@@ -281,13 +285,16 @@ export default function PontoPainelModal({
                 </small>
               </p>
             ) : null}
-            <label>
-              Precisão
-              <select name="precisao" value={editPrecisao} onChange={(e) => setEditPrecisao(e.target.value as Ponto['precisao'])}>
-                <option value="confirmada">Confirmada</option>
-                <option value="aproximada">Aproximada</option>
-              </select>
-            </label>
+            <SelectDropdown
+              id="gestao-painel-precisao"
+              label="Precisão"
+              value={editPrecisao ?? 'confirmada'}
+              onChange={(value) => setEditPrecisao(value as Ponto['precisao'])}
+              options={[
+                { value: 'confirmada', label: 'Confirmada' },
+                { value: 'aproximada', label: 'Aproximada' },
+              ]}
+            />
             {ponto.protocoloId && (
               <p className="gestao-ponto-painel-hint">
                 <small>Este ponto permanece em {ponto.concessionaria} · {ponto.rodovia}. O vínculo aceita rodovia diferente da do protocolo.</small>
@@ -303,20 +310,16 @@ export default function PontoPainelModal({
 
         {tab === 'situacao' && (
           <form className="gestao-form" role="tabpanel" onSubmit={(event) => void saveSituacao(event)}>
-            <label htmlFor="gestao-painel-resultado">
-              Resultado operacional
-              <select
-                id="gestao-painel-resultado"
-                value={resultado}
-                onChange={(e) => setResultado((e.target.value || '') as Ponto['resultado'] | '')}
-              >
-                {getPontoStatusOptions(ponto).map((option) => (
-                  <option value={option.value} key={option.value || 'pendente'}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectDropdown
+              id="gestao-painel-resultado"
+              label="Resultado operacional"
+              value={resultado ?? ''}
+              onChange={(value) => setResultado((value || '') as Ponto['resultado'] | '')}
+              options={getPontoStatusOptions(ponto).map((option) => ({
+                value: option.value ?? '',
+                label: option.label,
+              }))}
+            />
             <p className="gestao-ponto-painel-hint">
               <small>Vazio = exibição herdada do status do protocolo ({nomeGestao(protocolo?.status ?? 'nao_iniciado')}).</small>
             </p>
@@ -360,17 +363,19 @@ export default function PontoPainelModal({
               <p>Nenhum protocolo vinculado.</p>
             )}
             <p className="gestao-ponto-painel-hint"><small>O ponto pode ficar em outra rodovia ou concessionária. O vínculo não altera esses dados.</small></p>
-            <label>
-              Protocolo
-              <select value={vinculoId} required onChange={(e) => setVinculoId(e.target.value)}>
-                <option value="">Selecionar protocolo</option>
-                {protocolos.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.titulo} · {item.rodovia}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectDropdown
+              id="gestao-painel-vinculo"
+              label="Protocolo"
+              value={vinculoId}
+              onChange={setVinculoId}
+              options={[
+                { value: '', label: 'Selecionar protocolo' },
+                ...protocolos.map((item) => ({
+                  value: item.id,
+                  label: `${item.titulo} · ${item.rodovia}`,
+                })),
+              ]}
+            />
             <div className="gestao-form-footer">
               <button type="button" className="gestao-button-secondary" onClick={onClose}>
                 Cancelar

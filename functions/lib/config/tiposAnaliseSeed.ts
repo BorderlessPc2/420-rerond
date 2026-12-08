@@ -24,6 +24,7 @@ export type TipoAnaliseSeed = {
   normasFontes: string[]
   documentosSugeridos: string[]
   requisitos: RequisitoTipoAnalise[]
+  tipoRelatorioPadrao?: 'pit' | 'obra_per' | 'obra_nao_per'
   promptOrientacao?: string
   ativo: boolean
 }
@@ -155,6 +156,7 @@ export const TIPOS_ANALISE_SEED: TipoAnaliseSeed[] = [
       'art',
     ],
     requisitos: REQ_OCUPACAO,
+    tipoRelatorioPadrao: 'pit',
     promptOrientacao: `${ORIENTACAO_ASSERTIVIDADE}\nISOLAMENTO OBRIGATÓRIO: use SOMENTE requisitos com prefixo OCUP_. NÃO aplique ACESSO_*, PAC_*, POC_*, PPU_* ou PAN_*.`,
     ativo: true,
   },
@@ -180,6 +182,7 @@ export const TIPOS_ANALISE_SEED: TipoAnaliseSeed[] = [
       'art',
     ],
     requisitos: REQ_POC,
+    tipoRelatorioPadrao: 'pit',
     promptOrientacao: `${ORIENTACAO_ASSERTIVIDADE}\nISOLAMENTO POC: use somente POC_*. Não use checklist de PPU/PAC/PAN/acesso.`,
     ativo: true,
   },
@@ -198,6 +201,7 @@ export const TIPOS_ANALISE_SEED: TipoAnaliseSeed[] = [
     ],
     documentosSugeridos: ['requerimento', 'memorial_descritivo', 'planta_baixa', 'art'],
     requisitos: REQ_ACESSO,
+    tipoRelatorioPadrao: 'pit',
     promptOrientacao: `${ORIENTACAO_ASSERTIVIDADE}\nISOLAMENTO OBRIGATÓRIO: use SOMENTE ACESSO_*. NÃO aplique OCUP_*, PAC_*, POC_*, PPU_* ou PAN_*.`,
     ativo: true,
   },
