@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.listSolicitacoesLeve = exports.adminPlatformMembro = exports.preprocessSolicitacaoDocument = exports.formatarRelatorioComplementos = exports.continueAnaliseJob = exports.watchdogAnaliseJobs = exports.processAnaliseJob = exports.gerenciarFilaAnalise = exports.analisarSolicitacao = void 0;
+exports.listSolicitacoesLeve = exports.adminPlatformMembro = exports.preprocessSolicitacaoDocument = exports.onSolicitacaoArquivosMetaUpdated = exports.reindexSolicitacaoDocumentos = exports.formatarRelatorioComplementos = exports.continueAnaliseJob = exports.watchdogAnaliseJobs = exports.processAnaliseJob = exports.gerenciarFilaAnalise = exports.analisarSolicitacao = void 0;
 const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
 const storage_1 = require("firebase-admin/storage");
@@ -9,6 +9,7 @@ const firestore_2 = require("firebase-functions/v2/firestore");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const storage_2 = require("firebase-functions/v2/storage");
 const solicitacaoDocumentPreprocess_1 = require("./services/solicitacaoDocumentPreprocess");
+const reindexSolicitacaoDocumentos_1 = require("./services/reindexSolicitacaoDocumentos");
 const params_1 = require("firebase-functions/params");
 const platformMembros_1 = require("./platformMembros");
 const solicitacoesLista_1 = require("./solicitacoesLista");
@@ -811,6 +812,36 @@ exports.formatarRelatorioComplementos = (0, https_1.onCall)({
     };
 });
 /** Bucket em us-east1 — trigger na mesma região (não usar southamerica-east1). */
+exports.reindexSolicitacaoDocumentos = (0, https_1.onCall)({
+    region: "southamerica-east1",
+    timeoutSeconds: 540,
+    memory: "1GiB",
+}, async (request) => {
+    if (!request.auth) {
+        throw new https_1.HttpsError("unauthenticated", "Autenticação obrigatória.");
+    }
+    const solicitacaoId = request.data?.solicitacaoId;
+    if (typeof solicitacaoId !== "string" || !solicitacaoId.trim()) {
+        throw new https_1.HttpsError("invalid-argument", "Informe solicitacaoId.");
+    }
+    return (0, reindexSolicitacaoDocumentos_1.reindexSolicitacaoDocumentos)({ db, solicitacaoId: solicitacaoId.trim() });
+});
+exports.onSolicitacaoArquivosMetaUpdated = (0, firestore_2.onDocumentUpdated)({
+    document: `${COLLECTION}/{solicitacaoId}`,
+    region: "southamerica-east1",
+    timeoutSeconds: 120,
+    memory: "512MiB",
+}, async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    if (!after)
+        return;
+    const beforeMeta = JSON.stringify(before?.arquivosMeta ?? null);
+    const afterMeta = JSON.stringify(after.arquivosMeta ?? null);
+    if (beforeMeta === afterMeta)
+        return;
+    await (0, reindexSolicitacaoDocumentos_1.reindexSolicitacaoDocumentos)({ db, solicitacaoId: event.params.solicitacaoId });
+});
 exports.preprocessSolicitacaoDocument = (0, storage_2.onObjectFinalized)({
     bucket: "rerond-c747b.firebasestorage.app",
     region: "us-east1",

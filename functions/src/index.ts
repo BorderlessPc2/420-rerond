@@ -6,6 +6,7 @@ import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/fire
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onObjectFinalized } from "firebase-functions/v2/storage";
 import { preprocessSolicitacaoStorageObject } from "./services/solicitacaoDocumentPreprocess";
+import { reindexSolicitacaoDocumentos as reindexSolicitacaoDocumentosCore } from "./services/reindexSolicitacaoDocumentos";
 import { defineSecret, defineString } from "firebase-functions/params";
 import { handleAdminPlatformMembro } from "./platformMembros";
 import { handleListSolicitacoesLeve } from "./solicitacoesLista";
@@ -1031,6 +1032,42 @@ export const formatarRelatorioComplementos = onCall(
 );
 
 /** Bucket em us-east1 — trigger na mesma região (não usar southamerica-east1). */
+export const reindexSolicitacaoDocumentos = onCall(
+  {
+    region: "southamerica-east1",
+    timeoutSeconds: 540,
+    memory: "1GiB",
+  },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
+    }
+    const solicitacaoId = request.data?.solicitacaoId;
+    if (typeof solicitacaoId !== "string" || !solicitacaoId.trim()) {
+      throw new HttpsError("invalid-argument", "Informe solicitacaoId.");
+    }
+    return reindexSolicitacaoDocumentosCore({ db, solicitacaoId: solicitacaoId.trim() });
+  },
+);
+
+export const onSolicitacaoArquivosMetaUpdated = onDocumentUpdated(
+  {
+    document: `${COLLECTION}/{solicitacaoId}`,
+    region: "southamerica-east1",
+    timeoutSeconds: 120,
+    memory: "512MiB",
+  },
+  async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    if (!after) return;
+    const beforeMeta = JSON.stringify(before?.arquivosMeta ?? null);
+    const afterMeta = JSON.stringify(after.arquivosMeta ?? null);
+    if (beforeMeta === afterMeta) return;
+    await reindexSolicitacaoDocumentosCore({ db, solicitacaoId: event.params.solicitacaoId });
+  },
+);
+
 export const preprocessSolicitacaoDocument = onObjectFinalized(
   {
     bucket: "rerond-c747b.firebasestorage.app",
