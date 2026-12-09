@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { LayoutDashboard, FileText, Plus, Building2, Users, FolderKanban, Menu, X, LogOut, Layers3, Brain, BarChart3, BriefcaseBusiness, Shield } from 'lucide-react'
 import { logout } from '../services/auth/authService'
-import { podeGerirMembros, temModulo } from '../config/platformAcesso'
+import { podeEscrever, podeGerirMembros, temModulo } from '../config/platformAcesso'
 import { useAuth } from '../auth/AuthProvider'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import { moduloParaPathname } from '../utils/platformRota'
@@ -26,6 +26,7 @@ export default function Layout() {
   const show = (modulo: Parameters<typeof temModulo>[1]) =>
     legadoSemPerfil || temModulo(membro, modulo, user?.email)
   const showAdmin = podeGerirMembros(membro, user?.email ?? null)
+  const escreve = podeEscrever(membro)
 
   const handleLogout = async () => {
     await logout()
@@ -37,7 +38,7 @@ export default function Layout() {
   const closeMobileMenu = () => setIsMobileMenuOpen(false)
 
   return (
-    <div className="layout-container">
+    <div className={`layout-container${escreve ? '' : ' somente-leitura'}`}>
       {/* Botão hambúrguer - visível apenas no mobile */}
       <button 
         className="mobile-menu-toggle"

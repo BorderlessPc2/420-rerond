@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   gestaoContratoVisivel,
+  podeEscrever,
   podeGerirMembros,
   rotaInicialMembro,
   temModulo,
@@ -23,6 +24,13 @@ describe('platformAcesso', () => {
     expect(gestaoContratoVisivel(estagiaria, 'contrato-pax')).toBe(true)
     expect(gestaoContratoVisivel(estagiaria, 'outro')).toBe(false)
     expect(rotaInicialMembro(estagiaria)).toBe('/gestao-contratos/contrato-pax')
+  })
+
+  it('somente leitura enxerga o módulo e não grava', () => {
+    const leitura: PlatformMembro = { ...estagiaria, role: 'leitura' }
+    expect(temModulo(leitura, 'gestao_contratos')).toBe(true)
+    expect(podeEscrever(leitura)).toBe(false)
+    expect(podeEscrever(estagiaria)).toBe(true)
   })
 
   it('bootstrap email pode gerir sem doc', () => {

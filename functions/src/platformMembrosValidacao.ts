@@ -39,7 +39,7 @@ export class ValidacaoAcessoError extends Error {
   }
 }
 
-export type PapelAcesso = "super_admin" | "admin" | "membro";
+export type PapelAcesso = "super_admin" | "admin" | "membro" | "leitura";
 
 export type AcessoInformado = {
   email?: string;
@@ -109,6 +109,10 @@ function listas(input: AcessoInformado): { modulos: string[]; gestaoContratoIds:
   return { modulos, gestaoContratoIds };
 }
 
+function papelComEscopo(role: PapelAcesso): boolean {
+  return role === "membro" || role === "leitura";
+}
+
 function exigirEscopoMembro(acesso: AcessoNormalizado) {
   if (acesso.modulos.length === 0) {
     throw new ValidacaoAcessoError(MSG_MODULO);
@@ -147,11 +151,11 @@ function normalizarBase(input: AcessoInformado, papeis: readonly PapelAcesso[]):
 }
 
 export function validarCriacao(input: AcessoInformado): AcessoNormalizado {
-  const acesso = normalizarBase(input, ["admin", "membro"]);
+  const acesso = normalizarBase(input, ["admin", "membro", "leitura"]);
   if (acesso.role === "admin") {
     return { ...acesso, modulos: [], gestaoContratoIds: [] };
   }
-  exigirEscopoMembro(acesso);
+  if (papelComEscopo(acesso.role)) exigirEscopoMembro(acesso);
   return acesso;
 }
 
@@ -160,8 +164,8 @@ export function validarAtualizacao(input: AcessoInformado): AcessoNormalizado & 
   if (!uid) {
     throw new ValidacaoAcessoError(MSG_UID);
   }
-  const acesso = normalizarBase(input, ["super_admin", "admin", "membro"]);
-  if (acesso.role === "membro") {
+  const acesso = normalizarBase(input, ["super_admin", "admin", "membro", "leitura"]);
+  if (papelComEscopo(acesso.role)) {
     exigirEscopoMembro(acesso);
   }
   return { ...acesso, uid };

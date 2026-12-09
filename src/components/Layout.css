@@ -194,3 +194,39 @@
     margin-left: 220px;
   }
 }
+
+.somente-leitura .gestao-actions > button:not(.acao-leitura),
+.somente-leitura .gestao-header > button,
+.somente-leitura .gestao-danger-button,
+.somente-leitura .gestao-save-button,
+.somente-leitura .gestao-timeline-actions,
+.somente-leitura .gestao-list-delete,
+.somente-leitura .gestao-form-footer button[type="submit"],
+.somente-leitura form.gestao-form button[type="submit"],
+.somente-leitura .gestao-cronograma-marco-form-actions button[type="submit"],
+.somente-leitura button.gestao-button-link,
+.somente-leitura .ensinar-ia-btn,
+.somente-leitura .ensinar-ia-btn-sm,
+.somente-leitura .ui-btn--primary,
+.somente-leitura .clientes-page .ui-btn,
+.somente-leitura .config-modular-btn,
+.somente-leitura .config-modular-btn-secondary,
+.somente-leitura .config-modular-linkish,
+.somente-leitura .concessionaria-wizard-btn {
+  display: none !important;
+}
+
+.somente-leitura .gestao-form input,
+.somente-leitura .gestao-form textarea,
+.somente-leitura .gestao-form select,
+.somente-leitura .config-modular-card input,
+.somente-leitura .config-modular-card textarea,
+.somente-leitura .config-modular-card select,
+.somente-leitura .ensinar-ia input,
+.somente-leitura .ensinar-ia textarea,
+.somente-leitura .ensinar-ia select,
+.somente-leitura .concessionaria-wizard-field input,
+.somente-leitura .concessionaria-wizard-field textarea,
+.somente-leitura .concessionaria-wizard-field select {
+  pointer-events: none;
+}

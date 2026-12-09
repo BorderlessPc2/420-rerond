@@ -45,6 +45,13 @@ describe("validarCriacao", () => {
     expect(acesso.gestaoContratoIds).toEqual([]);
   });
 
+  it("aceita somente leitura com o mesmo escopo do membro", () => {
+    const acesso = validarCriacao({ ...membroValido, role: "leitura" });
+    expect(acesso.role).toBe("leitura");
+    expect(acesso.modulos).toEqual(["gestao_contratos"]);
+    expect(acesso.gestaoContratoIds).toEqual(["pax"]);
+  });
+
   it("recusa membro sem módulo e gestão sem contrato", () => {
     expect(() => validarCriacao({ ...membroValido, modulos: [] })).toThrow(MSG_MODULO);
     expect(() => validarCriacao({ ...membroValido, gestaoContratoIds: [] })).toThrow(MSG_CONTRATO);

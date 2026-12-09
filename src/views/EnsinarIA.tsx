@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
+import { storage } from '../lib/firebase'
+import { useAuth } from '../auth/AuthProvider'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import {
@@ -73,6 +76,7 @@ const emptyPar = (): GoldenCasePar => ({
 const WIZARD_LABELS = ['Tipo', 'Errado × certo', 'Documentos', 'Revisão'] as const
 
 export default function EnsinarIA() {
+  const { user } = useAuth()
   const [tab, setTab] = useState<HubTab>('casos')
   const [carregandoInicial, setCarregandoInicial] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -95,6 +99,9 @@ export default function EnsinarIA() {
   const [gcDocs, setGcDocs] = useState<GoldenCaseDocumentoRef[]>([])
   const [docNome, setDocNome] = useState('')
   const [docUrl, setDocUrl] = useState('')
+  const [docFile, setDocFile] = useState<File | null>(null)
+  const [enviandoDoc, setEnviandoDoc] = useState(false)
+  const docFileInputRef = useRef<HTMLInputElement>(null)
 
   const [fbTipoId, setFbTipoId] = useState('')
   const [fbRegra, setFbRegra] = useState('')
@@ -758,7 +765,7 @@ export default function EnsinarIA() {
             <>
               <h2>Documentos de referência</h2>
               <p className="ensinar-ia-hint">
-                Nome e URL opcionais. Upload nativo no Storage pode vir depois.
+                Anexe o PDF de referência. A URL fica só para um link externo.
               </p>
               <div className="ensinar-ia-grid">
                 <label>
@@ -770,20 +777,57 @@ export default function EnsinarIA() {
                   <input value={docUrl} onChange={(e) => setDocUrl(e.target.value)} />
                 </label>
               </div>
+              <label>
+                Arquivo PDF
+                <input
+                  ref={docFileInputRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  onChange={(event) => setDocFile(event.target.files?.[0] ?? null)}
+                />
+              </label>
               <button
                 type="button"
                 className="ensinar-ia-btn secondary"
+                disabled={enviandoDoc}
                 onClick={() => {
-                  if (!docNome.trim()) return
-                  setGcDocs((prev) => [
-                    ...prev,
-                    { nome: docNome.trim(), url: docUrl.trim() || null, storagePath: null },
-                  ])
-                  setDocNome('')
-                  setDocUrl('')
+                  void (async () => {
+                    if (!docFile && !docUrl.trim()) return
+                    if (docFile && docFile.size > 50 * 1024 * 1024) {
+                      setError('O PDF passa de 50 MB.')
+                      return
+                    }
+                    setEnviandoDoc(true)
+                    setError(null)
+                    try {
+                      let url = docUrl.trim() || null
+                      let storagePath: string | null = null
+                      let nome = docNome.trim()
+                      if (docFile) {
+                        if (!user) throw new Error('Faça login para anexar o arquivo.')
+                        const safe = docFile.name.replace(/[^\w.\-]+/g, '_')
+                        storagePath = `goldenCases/${user.uid}/${Date.now()}-${safe}`
+                        const snap = await uploadBytes(ref(storage, storagePath), docFile, {
+                          contentType: 'application/pdf',
+                        })
+                        url = await getDownloadURL(snap.ref)
+                        nome = nome || docFile.name
+                      }
+                      nome = nome || url || 'Documento'
+                      setGcDocs((prev) => [...prev, { nome, url, storagePath }])
+                      setDocNome('')
+                      setDocUrl('')
+                      setDocFile(null)
+                      if (docFileInputRef.current) docFileInputRef.current.value = ''
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Não foi possível anexar o documento.')
+                    } finally {
+                      setEnviandoDoc(false)
+                    }
+                  })()
                 }}
               >
-                Adicionar documento
+                {enviandoDoc ? 'Enviando…' : 'Adicionar documento'}
               </button>
               <ul className="ensinar-ia-doc-list">
                 {gcDocs.map((d, i) => (

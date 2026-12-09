@@ -29,9 +29,46 @@ export interface ArquivoMeta {
   tipoDocumento: TipoDocumentoAnexo
   /** Preenchido quando tipoDocumento === 'outro'. */
   tipoDocumentoLabel?: string
+  /** Volume da entrega (pac-viabilidade, poc, …). */
+  volumeId?: string
   mimeType?: string
   tamanhoBytes?: number
   uploadedAt?: string
+}
+
+export interface FichaIdentificacao {
+  concessionaria: string
+  tipoProjeto: string
+  fase: string
+  interessado: string
+  rodovia: string
+  kilometragem?: string
+  municipio?: string
+  uf?: string
+  numeroArt?: string
+  responsavelTecnico?: string
+}
+
+export interface FichaVolume {
+  volumeId: string
+  nome: string
+  apontamentos: string
+}
+
+export interface FichaAnalise {
+  identificacao: FichaIdentificacao
+  apontamentos: string
+  volumes?: FichaVolume[]
+  compatibilizacao?: string
+  parcial?: boolean
+  editadoEm?: string
+  editadoPor?: string
+}
+
+export interface AnaliseEtapa {
+  tipo: 'volume' | 'compatibilizacao'
+  volumeId?: string
+  volumeNome?: string
 }
 
 export interface EscopoAnalise {
@@ -204,6 +241,8 @@ export interface Solicitacao {
   memorial?: string
   dataRecebimento?: string
   numeroRevisao?: string
+  fichaAnalise?: FichaAnalise | null
+  analiseEtapa?: AnaliseEtapa | null
 }
 
 export interface SolicitacaoWithFiles extends Solicitacao {

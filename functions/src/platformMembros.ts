@@ -37,6 +37,16 @@ async function carregarMembro(uid: string) {
   return snap.exists ? snap.data() : null;
 }
 
+export async function assertPodeEscrever(request: CallableRequest) {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
+  }
+  const membro = await carregarMembro(request.auth.uid);
+  if (membro?.ativo && membro.role === "leitura") {
+    throw new HttpsError("permission-denied", "Este acesso é somente leitura.");
+  }
+}
+
 export async function assertPodeGerirMembros(request: CallableRequest) {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Autenticação obrigatória.");

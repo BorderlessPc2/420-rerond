@@ -25,9 +25,10 @@ import ConcessionariaPerfilResumo from '../components/ConcessionariaPerfilResumo
 import type { ConcessionariaPerfil } from '../models/ConcessionariaPerfil'
 import { listTiposAnalise } from '../services/tipoAnalise/tipoAnaliseService'
 import type { TipoAnalise } from '../models/TipoAnalise'
-import type { Cliente } from '../models/Cliente'
-import { getClienteDisplayName } from '../models/Cliente'
-import { listClientes } from '../services/cliente/clienteService'
+import { volumesDoTipo } from '../config/volumesAnalise'
+import { classificarArquivo, presencaDoVolume } from '../utils/classificarArquivoSurod'
+import { usePlatformMember } from '../auth/PlatformMemberProvider'
+import { podeEscrever } from '../config/platformAcesso'
 import {
   buildTiposDocumentoOptions,
   getFileKey,
@@ -37,32 +38,6 @@ import type { TipoDocumentoAnexo } from '../models/Solicitacao'
 import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
 import './NovaSolicitacao.css'
 import '../components/ConcessionariaPerfilResumo.css'
-
-const CLIENTE_OUTRO_VALUE = '__outro__'
-
-const TIPOS_PROJETO_NORMATIVO = [
-  { value: '', label: 'Não informado (a IA infere automaticamente)' },
-  { value: 'pit', label: 'PIT — Projeto de Interesse de Terceiros' },
-  { value: 'obra_per', label: 'Obra prevista no PER' },
-  { value: 'obra_nao_per', label: 'Obra não prevista no PER' },
-] as const
-
-const CLASSIFICACOES = [
-  { value: 'tipo_01_acesso', label: 'Tipo 01 - ACESSO' },
-  { value: 'tipo_02_ocupacao', label: 'Tipo 02 - OCUPAÇÃO' },
-  { value: 'tipo_03_publicidade', label: 'Tipo 03 - PUBLICIDADE' },
-] as const
-
-const PORTES_POR_CLASSIFICACAO: Record<string, string[]> = {
-  tipo_01_acesso: ['VMD < 10', '10 < VMD < 200', 'VMD > 200'],
-  tipo_02_ocupacao: [
-    '0 - 100 m²',
-    '101 - 1.000 m²',
-    '1.001 - 10.000 m²',
-    'Acima de 10.001 m²',
-  ],
-  tipo_03_publicidade: ['Simples', 'Energizado', 'Pórtico e Semi-Pórtico'],
-}
 
 type FormData = {
   cliente: string
@@ -96,44 +71,29 @@ type FormData = {
 }
 
 const montarDadosObra = (data: FormData) => {
-  const classificacao =
-    CLASSIFICACOES.find((item) => item.value === data.ocupacao)?.label ?? data.ocupacao
-
-  const tituloPartes = [data.cliente, data.rodovia, data.nomeConcessionaria].filter(Boolean)
-  const titulo =
-    tituloPartes.length > 0 ? tituloPartes.join(' - ') : 'Nova solicitação'
-
-  const localizacaoPartes = [data.rodovia, data.kilometragem, data.municipioEstado].filter(Boolean)
-  const localizacao =
-    localizacaoPartes.length > 0 ? localizacaoPartes.join(' | ') : 'Não informado'
-
+  const tituloPartes = [data.interessado, data.rodovia, data.nomeConcessionaria].filter(Boolean)
+  const titulo = tituloPartes.length > 0 ? tituloPartes.join(' - ') : 'Nova solicitação'
+  const localizacao = data.rodovia || 'Não informado'
   const descricaoInformada = data.descricao.trim()
-  const descricaoPartes = [
-    data.cliente && `Cliente: ${data.cliente}`,
+  const descricaoDerivada = [
+    data.interessado && `Interessado: ${data.interessado}`,
     data.rodovia && `Rodovia: ${data.rodovia}`,
-    data.kilometragem && `Kilometragem: ${data.kilometragem}`,
-    classificacao && `Classificação: ${classificacao}`,
-    data.ocupacaoArea && `Porte: ${data.ocupacaoArea}`,
     data.nomeConcessionaria && `Concessionária: ${data.nomeConcessionaria}`,
     data.faseProjeto && `Fase: ${data.faseProjeto}`,
-    data.numeroRevisao && `Revisão: ${data.numeroRevisao}`,
-  ].filter(Boolean)
-  const descricaoDerivada =
-    descricaoPartes.length > 0
-      ? descricaoPartes.join('\n')
-      : 'Solicitação registrada a partir do overview do cliente.'
-
+  ].filter(Boolean).join('\n')
   return {
     titulo,
-    tipoObra: data.ocupacao || 'nao_informado',
+    tipoObra: 'nao_informado',
     localizacao,
-    descricao: descricaoInformada || descricaoDerivada,
+    descricao: descricaoInformada || descricaoDerivada || 'Solicitação registrada.',
   }
 }
 
 export default function NovaSolicitacao() {
   const navigate = useNavigate()
   const location = useLocation()
+  const { membro } = usePlatformMember()
+  const escreve = podeEscrever(membro)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [formData, setFormData] = useState<FormData>({
     cliente: '',
@@ -165,7 +125,6 @@ export default function NovaSolicitacao() {
     tipoAnaliseId: '',
     tipoAnaliseDescricao: '',
   })
-  const [clientes, setClientes] = useState<Cliente[]>([])
   const [tiposAnalise, setTiposAnalise] = useState<TipoAnalise[]>([])
   const [fileDocumentLabels, setFileDocumentLabels] = useState<Record<string, string>>({})
   const [concessionariaOptions, setConcessionariaOptions] = useState<ConcessionariaOption[]>(() =>
@@ -175,6 +134,7 @@ export default function NovaSolicitacao() {
   const [showCadastroModal, setShowCadastroModal] = useState(false)
   const [loadingPerfil, setLoadingPerfil] = useState(false)
   const [files, setFiles] = useState<File[]>([])
+  const [fileVolumeIds, setFileVolumeIds] = useState<Record<string, string>>({})
   const [fileDocumentTypes, setFileDocumentTypes] = useState<Record<string, TipoDocumentoAnexo>>({})
   /** Valor do <select> (pode ser id custom_* do perfil). */
   const [fileDocumentSelectValues, setFileDocumentSelectValues] = useState<Record<string, string>>({})
@@ -185,7 +145,10 @@ export default function NovaSolicitacao() {
   const [isDragging, setIsDragging] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const portesDisponiveis = PORTES_POR_CLASSIFICACAO[formData.ocupacao] ?? []
+  const volumes = useMemo(
+    () => volumesDoTipo(formData.tipoAnaliseId),
+    [formData.tipoAnaliseId],
+  )
 
   const applyPerfilToForm = (perfil: ConcessionariaPerfil) => {
     setSelectedPerfil(perfil)
@@ -246,22 +209,6 @@ export default function NovaSolicitacao() {
 
   useEffect(() => {
     let cancelled = false
-    const loadClientesCadastrados = async () => {
-      try {
-        const data = await listClientes()
-        if (!cancelled) setClientes(data)
-      } catch (err) {
-        console.error('Erro ao carregar clientes:', err)
-      }
-    }
-    void loadClientesCadastrados()
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
     ;(async () => {
       try {
         const data = await listTiposAnalise()
@@ -274,33 +221,6 @@ export default function NovaSolicitacao() {
       cancelled = true
     }
   }, [])
-
-  const handleClienteSelect = (clienteId: string) => {
-    if (!clienteId) {
-      setFormData((prev) => ({ ...prev, clienteId: '', cliente: '' }))
-      return
-    }
-    if (clienteId === CLIENTE_OUTRO_VALUE) {
-      setFormData((prev) => ({ ...prev, clienteId: CLIENTE_OUTRO_VALUE, cliente: '' }))
-      return
-    }
-    const found = clientes.find((item) => item.id === clienteId)
-    if (!found) return
-    setFormData((prev) => ({
-      ...prev,
-      clienteId: found.id,
-      cliente: getClienteDisplayName(found),
-    }))
-  }
-
-  const clienteSelectValue =
-    formData.clienteId === CLIENTE_OUTRO_VALUE
-      ? CLIENTE_OUTRO_VALUE
-      : formData.clienteId && clientes.some((item) => item.id === formData.clienteId)
-        ? formData.clienteId
-        : formData.cliente && !formData.clienteId
-          ? CLIENTE_OUTRO_VALUE
-          : formData.clienteId || ''
 
   useEffect(() => {
     const state = location.state as
@@ -406,35 +326,52 @@ export default function NovaSolicitacao() {
     }
   }
 
-  const handleFileSelect = (selectedFiles: FileList | null) => {
+  const handleFileSelect = (selectedFiles: FileList | null, volumeId?: string) => {
     if (!selectedFiles) return
 
     const validFiles = Array.from(selectedFiles).filter(file => {
-      const maxSize = 50 * 1024 * 1024 // 50MB
+      const maxSize = 50 * 1024 * 1024
       const validTypes = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
-      
       if (file.size > maxSize) {
         alert(`O arquivo ${file.name} excede o tamanho máximo de 50MB`)
         return false
       }
-      
-      if (!validTypes.includes(file.type)) {
+      if (!validTypes.includes(file.type) && !file.name.toLowerCase().endsWith('.pdf')) {
         alert(`O arquivo ${file.name} não é um tipo válido (PDF, JPG, PNG, XLSX)`)
         return false
       }
-      
       return true
     })
 
-    setFiles(prev => [...prev, ...validFiles])
-    validFiles.forEach((file) => {
+    const aceitos: File[] = []
+    for (const file of validFiles) {
       const key = getFileKey(file)
-      setFileDocumentTypes((prev) => ({ ...prev, [key]: prev[key] ?? 'desconhecido' }))
-    })
+      if (volumeId && volumes.length > 0) {
+        const classe = classificarArquivo(file.name, volumes, volumeId)
+        if (classe.status === 'outro_volume') {
+          setError(`${file.name} é ${classe.nome} e pertence a ${classe.volumeNome}.`)
+          continue
+        }
+        setFileVolumeIds((prev) => ({ ...prev, [key]: volumeId }))
+        if (classe.status === 'unico') {
+          setFileDocumentTypes((prev) => ({ ...prev, [key]: classe.tipoDocumento }))
+          setFileDocumentSelectValues((prev) => ({ ...prev, [key]: classe.tipoDocumento }))
+        } else if (classe.status === 'ambiguo') {
+          setFileDocumentTypes((prev) => ({ ...prev, [key]: 'desconhecido' }))
+        } else {
+          setFileDocumentTypes((prev) => ({ ...prev, [key]: prev[key] ?? 'desconhecido' }))
+        }
+      } else {
+        setFileDocumentTypes((prev) => ({ ...prev, [key]: prev[key] ?? 'desconhecido' }))
+      }
+      aceitos.push(file)
+    }
+    setFiles((prev) => [...prev, ...aceitos])
   }
 
-  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    handleFileSelect(e.target.files)
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>, volumeId?: string) => {
+    handleFileSelect(e.target.files, volumeId)
+    e.target.value = ''
   }
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -468,17 +405,24 @@ export default function NovaSolicitacao() {
     })
   }
 
-  const resolveClienteIdPersistido = () => {
-    if (!formData.clienteId || formData.clienteId === CLIENTE_OUTRO_VALUE) return null
-    return formData.clienteId
-  }
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
 
-    if (clienteSelectValue === CLIENTE_OUTRO_VALUE && !formData.cliente.trim()) {
-      setError('Informe o nome do cliente em Outro, ou selecione um cliente cadastrado.')
+    if (!formData.concessionariaSelect.trim()) {
+      setError('Selecione a concessionária.')
+      return
+    }
+    if (!formData.faseProjeto.trim()) {
+      setError('Selecione a fase do projeto.')
+      return
+    }
+    if (!formData.interessado.trim()) {
+      setError('Informe o interessado.')
+      return
+    }
+    if (!formData.rodovia.trim()) {
+      setError('Informe a rodovia.')
       return
     }
     if (!formData.tipoAnaliseId.trim()) {
@@ -505,7 +449,7 @@ export default function NovaSolicitacao() {
 
     try {
       const obra = montarDadosObra(formData)
-      const clienteIdPersistido = resolveClienteIdPersistido()
+      const tipoSelecionado = tiposAnalise.find((tipo) => tipo.id === formData.tipoAnaliseId)
       const id = await createSolicitacao(
         {
           titulo: obra.titulo,
@@ -514,12 +458,12 @@ export default function NovaSolicitacao() {
           descricao: obra.descricao,
           status: 'pendente',
           concessionariaId: formData.concessionariaId || null,
-          clienteId: clienteIdPersistido,
+          clienteId: null,
           processoId: formData.processoId || null,
           tipoAnaliseId: formData.tipoAnaliseId || null,
           tipoAnaliseDescricao: formData.tipoAnaliseDescricao || null,
           cliente: formData.cliente || undefined,
-          interessado: formData.interessado || formData.cliente || undefined,
+          interessado: formData.interessado || undefined,
           kilometragem: formData.kilometragem || undefined,
           nroProcessoErp: formData.nroProcessoErp || undefined,
           rodovia: formData.rodovia || undefined,
@@ -538,11 +482,12 @@ export default function NovaSolicitacao() {
           memorial: formData.memorial || undefined,
           dataRecebimento: formData.dataRecebimento || undefined,
           numeroRevisao: formData.numeroRevisao || undefined,
-          tipoRelatorio: (formData.tipoRelatorio || undefined) as any,
+          tipoRelatorio: tipoSelecionado?.tipoRelatorioPadrao,
         },
         files,
         fileDocumentTypes,
         fileDocumentLabels,
+        fileVolumeIds,
       )
 
       if (formData.processoId) {
@@ -551,7 +496,7 @@ export default function NovaSolicitacao() {
             revisaoAtual: formData.numeroRevisao || 'R00',
             ultimaSolicitacaoId: id,
             status: 'em_analise',
-            clienteId: clienteIdPersistido,
+            clienteId: null,
             clienteNome: formData.cliente || null,
             concessionariaId: formData.concessionariaId || null,
             nomeConcessionaria: formData.nomeConcessionaria || null,
@@ -591,6 +536,14 @@ export default function NovaSolicitacao() {
     })
   }
 
+  if (!escreve) {
+    return (
+      <div className="nova-solicitacao-container">
+        <p>Este acesso é somente leitura.</p>
+      </div>
+    )
+  }
+
   return (
     <div className="nova-solicitacao-container">
       <ConcessionariaCadastroModal
@@ -606,151 +559,30 @@ export default function NovaSolicitacao() {
             </p>
           </div>
         ) : null}
-        {/* Seção Overview Dados do cliente */}
         <div className="form-section">
-          <h2 className="section-title">Overview Dados do cliente</h2>
-          
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="clienteSelect">Cliente</label>
-              <select
-                id="clienteSelect"
-                value={clienteSelectValue}
-                onChange={(e) => handleClienteSelect(e.target.value)}
-              >
-                <option value="">Selecione um cliente...</option>
-                {clientes.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {getClienteDisplayName(item)}
-                    {item.cnpj ? ` — ${item.cnpj}` : ''}
-                  </option>
-                ))}
-                <option value={CLIENTE_OUTRO_VALUE}>Outro...</option>
-              </select>
-              {clienteSelectValue === CLIENTE_OUTRO_VALUE ? (
-                <input
-                  type="text"
-                  id="cliente"
-                  name="cliente"
-                  value={formData.cliente}
-                  onChange={handleInputChange}
-                  placeholder="Informe o nome do cliente"
-                  style={{ marginTop: '0.5rem' }}
-                />
-              ) : null}
-              <p className="add-concessionaria-hint">
-                Não encontrou?{' '}
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() => navigate('/clientes')}
-                >
-                  Cadastrar cliente
-                </button>
-                {' '}ou use Outro para casos pontuais.
-              </p>
-            </div>
-            <div className="form-group">
-              <label htmlFor="interessado">Interessado</label>
-              <input
-                type="text"
-                id="interessado"
-                name="interessado"
-                value={formData.interessado}
-                onChange={handleInputChange}
-                placeholder="Ex: EDP Espírito Santo Distribuição de Energia S.A."
-              />
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="kilometragem">Kilometragem</label>
-              <input
-                type="text"
-                id="kilometragem"
-                name="kilometragem"
-                value={formData.kilometragem}
-                onChange={handleInputChange}
-                placeholder="Ex: km 123+424"
-              />
-            </div>
-            <div className="form-group">
-              <label htmlFor="extensao">Extensão</label>
-              <input
-                type="text"
-                id="extensao"
-                name="extensao"
-                value={formData.extensao}
-                onChange={handleInputChange}
-                placeholder="Ex: 145,25 m"
-              />
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="rodovia">Rodovia</label>
-              <input
-                type="text"
-                id="rodovia"
-                name="rodovia"
-                value={formData.rodovia}
-                onChange={handleInputChange}
-                placeholder="Ex: BR-277"
-              />
-            </div>
-            <div className="form-group">
-              <label htmlFor="numeroRevisao">Número da Revisão</label>
-              <input
-                type="text"
-                id="numeroRevisao"
-                name="numeroRevisao"
-                value={formData.numeroRevisao}
-                onChange={handleInputChange}
-                placeholder="Ex: R00"
-              />
-            </div>
-          </div>
-
+          <h2 className="section-title">Capa da análise</h2>
           <div className="form-row">
             <div className="form-group">
               <label htmlFor="concessionariaSelect">Concessionária</label>
-              <select
-                id="concessionariaSelect"
-                name="concessionariaSelect"
-                value={formData.concessionariaSelect}
-                onChange={handleInputChange}
-              >
+              <select id="concessionariaSelect" name="concessionariaSelect" value={formData.concessionariaSelect} onChange={handleInputChange}>
                 <option value="">Selecione...</option>
                 {CONCESSIONARIAS.map((item) => (
+                  <option key={item.id} value={item.id}>{item.nome}</option>
+                ))}
+                {concessionariaOptions.filter((item) => item.source === 'firestore').map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.nome}
+                    {item.perfilCompleto ? '' : ' (perfil incompleto)'}
                   </option>
                 ))}
-                {concessionariaOptions
-                  .filter((item) => item.source === 'firestore')
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.nome}
-                      {item.perfilCompleto ? '' : ' (perfil incompleto)'}
-                    </option>
-                  ))}
               </select>
-
-              <button
-                type="button"
-                className="conc-cadastrar-btn"
-                onClick={openCadastroConcessionaria}
-              >
+              <button type="button" className="conc-cadastrar-btn" onClick={openCadastroConcessionaria}>
                 <Building2 size={18} />
                 Cadastrar nova concessionária
               </button>
-
               {loadingPerfil && (
                 <SolicitacaoLoadingSkeleton variant="perfil" label="Carregando perfil da concessionária" />
               )}
-
               {selectedPerfil && (
                 <ConcessionariaPerfilResumo
                   perfil={selectedPerfil}
@@ -762,178 +594,21 @@ export default function NovaSolicitacao() {
                   }}
                   onEditCompleto={() =>
                     navigate('/concessionarias/nova', {
-                      state: {
-                        returnTo: NOVA_SOLICITACAO_RETURN,
-                        returnLabel: 'Nova Solicitação',
-                      },
+                      state: { returnTo: NOVA_SOLICITACAO_RETURN, returnLabel: 'Nova Solicitação' },
                     })
                   }
                 />
               )}
             </div>
             <div className="form-group">
-              <label htmlFor="sentido">Sentido</label>
-              <input
-                type="text"
-                id="sentido"
-                name="sentido"
-                value={formData.sentido}
-                onChange={handleInputChange}
-                placeholder="Ex: C/D"
-              />
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="ocupacao">Classificação</label>
-              <select
-                id="ocupacao"
-                name="ocupacao"
-                value={formData.ocupacao}
-                onChange={handleInputChange}
-              >
-                <option value="">Selecione...</option>
-                {CLASSIFICACOES.map((classificacao) => (
-                  <option key={classificacao.value} value={classificacao.value}>
-                    {classificacao.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label htmlFor="ocupacaoArea">Porte</label>
-              <select
-                id="ocupacaoArea"
-                name="ocupacaoArea"
-                value={formData.ocupacaoArea}
-                onChange={handleInputChange}
-                disabled={!formData.ocupacao}
-              >
-                <option value="">
-                  {formData.ocupacao ? 'Selecione...' : 'Selecione a classificação primeiro'}
-                </option>
-                {portesDisponiveis.map((porte) => (
-                  <option key={porte} value={porte}>
-                    {porte}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="municipioEstado">Município - Estado</label>
-              <input
-                type="text"
-                id="municipioEstado"
-                name="municipioEstado"
-                value={formData.municipioEstado}
-                onChange={handleInputChange}
-                placeholder="Ex: Sooretama - ES"
-              />
-            </div>
-            <div className="form-group">
-              <label htmlFor="uf">UF</label>
-              <input
-                type="text"
-                id="uf"
-                name="uf"
-                value={formData.uf}
-                onChange={handleInputChange}
-                placeholder="Ex: ES"
-                maxLength={2}
-              />
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="tipoIntervencaoDetalhado">Tipo de intervenção detalhado</label>
-              <input
-                type="text"
-                id="tipoIntervencaoDetalhado"
-                name="tipoIntervencaoDetalhado"
-                value={formData.tipoIntervencaoDetalhado}
-                onChange={handleInputChange}
-                placeholder="Ex: ocupação de faixa e travessia aérea..."
-              />
-            </div>
-            <div className="form-group">
-              <label htmlFor="numeroArt">Número da ART</label>
-              <input
-                type="text"
-                id="numeroArt"
-                name="numeroArt"
-                value={formData.numeroArt}
-                onChange={handleInputChange}
-                placeholder="Ex: ART-123456"
-              />
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="responsavelTecnico">Responsável Técnico</label>
-              <input
-                type="text"
-                id="responsavelTecnico"
-                name="responsavelTecnico"
-                value={formData.responsavelTecnico}
-                onChange={handleInputChange}
-                placeholder="Ex: Rerond Goulart Carvalho"
-              />
-            </div>
-            <div className="form-group" />
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="faseProjeto">Fase do Projeto</label>
-              <select
-                id="faseProjeto"
-                name="faseProjeto"
-                value={formData.faseProjeto}
-                onChange={handleInputChange}
-              >
-                <option value="">Selecione...</option>
-                <option value="Executivo">Executivo</option>
-                <option value="Viabilidade">Viabilidade</option>
-              </select>
-            </div>
-            <div className="form-group">
-              <label htmlFor="analistaResponsavel">Analista Responsável</label>
-              <input
-                type="text"
-                id="analistaResponsavel"
-                name="analistaResponsavel"
-                value={formData.analistaResponsavel}
-                onChange={handleInputChange}
-                placeholder="Ex: andreia_admin"
-              />
-            </div>
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="tipoAnaliseId">Tipo de análise *</label>
-              <select
-                id="tipoAnaliseId"
-                name="tipoAnaliseId"
-                value={formData.tipoAnaliseId}
-                onChange={handleInputChange}
-              >
+              <label htmlFor="tipoAnaliseId">Tipo de análise</label>
+              <select id="tipoAnaliseId" name="tipoAnaliseId" value={formData.tipoAnaliseId} onChange={handleInputChange}>
                 <option value="">Selecione...</option>
                 {tiposAnalise.map((tipo) => (
-                  <option key={tipo.id} value={tipo.id}>
-                    {tipo.nome}
-                  </option>
+                  <option key={tipo.id} value={tipo.id}>{tipo.nome}</option>
                 ))}
               </select>
-              {(formData.tipoAnaliseId === 'outro' ||
-                tiposAnalise.find((t) => t.id === formData.tipoAnaliseId)?.categoria ===
-                  'outro') && (
+              {(formData.tipoAnaliseId === 'outro' || tiposAnalise.find((t) => t.id === formData.tipoAnaliseId)?.categoria === 'outro') && (
                 <input
                   style={{ marginTop: 8 }}
                   name="tipoAnaliseDescricao"
@@ -943,65 +618,66 @@ export default function NovaSolicitacao() {
                 />
               )}
             </div>
-            <div className="form-group">
-              <label htmlFor="tipoRelatorio">Tipo de Projeto Normativo</label>
-              <select
-                id="tipoRelatorio"
-                name="tipoRelatorio"
-                value={formData.tipoRelatorio}
-                onChange={handleInputChange}
-              >
-                {TIPOS_PROJETO_NORMATIVO.map((tipo) => (
-                  <option key={tipo.value} value={tipo.value}>
-                    {tipo.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label htmlFor="nroProcessoErp">Nro Processo ERP</label>
-              <input
-                type="text"
-                id="nroProcessoErp"
-                name="nroProcessoErp"
-                value={formData.nroProcessoErp}
-                onChange={handleInputChange}
-                placeholder="Ex: ERP-2025-001"
-              />
-            </div>
           </div>
-
           <div className="form-row">
             <div className="form-group">
-              <label htmlFor="memorial">Memorial</label>
-              <select
-                id="memorial"
-                name="memorial"
-                value={formData.memorial}
-                onChange={handleInputChange}
-              >
+              <label htmlFor="faseProjeto">Fase do projeto</label>
+              <select id="faseProjeto" name="faseProjeto" value={formData.faseProjeto} onChange={handleInputChange}>
                 <option value="">Selecione...</option>
-                <option value="sim">Sim</option>
-                <option value="nao">Não</option>
+                <option value="Viabilidade">Viabilidade</option>
+                <option value="Executivo">Executivo</option>
               </select>
             </div>
             <div className="form-group">
-              <label htmlFor="dataRecebimento">Data de Recebimento</label>
-              <input
-                type="date"
-                id="dataRecebimento"
-                name="dataRecebimento"
-                value={formData.dataRecebimento}
-                onChange={handleInputChange}
-              />
+              <label htmlFor="interessado">Interessado</label>
+              <input id="interessado" name="interessado" value={formData.interessado} onChange={handleInputChange} placeholder="Nome que vai na capa" />
+            </div>
+          </div>
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="rodovia">Rodovia</label>
+              <input id="rodovia" name="rodovia" value={formData.rodovia} onChange={handleInputChange} placeholder="Ex: BR-101" />
             </div>
           </div>
         </div>
 
-        {/* Seção Documentos e Imagens */}
         <div className="form-section">
-          <h2 className="section-title">Documentos e Imagens</h2>
-          
+          <h2 className="section-title">{volumes.length > 0 ? 'Arquivos por volume' : 'Documentos'}</h2>
+          {volumes.length > 0 && volumes.map((volume) => {
+            const doVolume = files.filter((file) => fileVolumeIds[getFileKey(file)] === volume.id)
+            const presenca = presencaDoVolume(volume, doVolume.map((file) => ({ nome: file.name })), volumes)
+            return (
+              <div key={volume.id} style={{ marginBottom: 16 }}>
+                <h3>{volume.nome}</h3>
+                <ul>
+                  {presenca.map((item) => (
+                    <li key={item.codigo}>
+                      {item.apresentado ? 'Apresentado' : 'Ausente'}
+                      {item.obrigatorio ? '' : ' (quando aplicável)'}
+                      {' — '}
+                      {item.nome}
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  className="select-files-button"
+                  onClick={() => document.getElementById(`arquivos-${volume.id}`)?.click()}
+                >
+                  Enviar arquivos deste volume
+                </button>
+                <input
+                  id={`arquivos-${volume.id}`}
+                  type="file"
+                  multiple
+                  accept=".pdf,.jpg,.jpeg,.png,.xlsx"
+                  style={{ display: 'none' }}
+                  onChange={(event) => handleFileInputChange(event, volume.id)}
+                />
+              </div>
+            )
+          })}
+          {volumes.length === 0 && (
           <div
             className={`upload-area ${isDragging ? 'dragging' : ''}`}
             onDragOver={handleDragOver}
@@ -1031,6 +707,7 @@ export default function NovaSolicitacao() {
               style={{ display: 'none' }}
             />
           </div>
+          )}
 
           {files.length > 0 && (
             <div className="files-list">
@@ -1048,7 +725,8 @@ export default function NovaSolicitacao() {
                       }
                       onChange={(e) => handleFileDocumentTypeChange(file, e.target.value)}
                     >
-                      {tiposDocumentoOptions.map((opt) => (
+                      <option value="desconhecido">A IA classifica</option>
+                      {tiposDocumentoOptions.filter((opt) => opt.value !== 'desconhecido').map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.fromPerfil ? `${opt.label} (perfil)` : opt.label}
                         </option>
@@ -1095,8 +773,8 @@ export default function NovaSolicitacao() {
               name="descricao"
               value={formData.descricao}
               onChange={handleInputChange}
-              placeholder="Descreva o escopo da obra e os principais elementos do projeto..."
-              rows={5}
+              placeholder="Opcional"
+              rows={2}
             />
           </div>
         </div>

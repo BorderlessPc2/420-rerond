@@ -1,3 +1,62 @@
+.ficha-analise {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 4px 24px;
+}
+
+.ficha-analise-parcial {
+  margin: 0;
+  font-weight: 700;
+  color: #8a5a00;
+}
+
+.ficha-analise-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ficha-analise label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1d3f78;
+}
+
+.ficha-analise input,
+.ficha-analise select,
+.ficha-analise textarea {
+  font: inherit;
+  font-weight: 500;
+  border: 1px solid #d7e4f6;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fff;
+}
+
+.ficha-analise-acoes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ficha-analise-acoes button {
+  border: none;
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: #1f61d6;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ficha-analise-erro { color: #9b2335; margin: 0; }
+.ficha-analise-aviso { color: #1d6b45; margin: 0; }
+.ficha-analise-preview { display: none; }
+
 .relatorio-viewer-overlay {
   position: fixed;
   top: 0;

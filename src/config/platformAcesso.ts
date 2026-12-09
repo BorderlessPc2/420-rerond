@@ -15,10 +15,11 @@ export const PLATFORM_MODULOS = [
 
 export type PlatformModuloId = (typeof PLATFORM_MODULOS)[number]['id']
 
-export type PlatformRole = 'super_admin' | 'admin' | 'membro'
+export type PlatformRole = 'super_admin' | 'admin' | 'membro' | 'leitura'
 
 export const ROTULO_PAPEL: Record<PlatformRole, string> = {
   membro: 'Membro',
+  leitura: 'Somente leitura',
   admin: 'Administrador',
   super_admin: 'Super administrador',
 }
@@ -44,6 +45,12 @@ export const BOOTSTRAP_SUPER_ADMIN_EMAILS = [
 
 export function normalizarEmail(email: string): string {
   return email.trim().toLowerCase()
+}
+
+export function podeEscrever(membro: PlatformMembro | null | undefined): boolean {
+  if (!membro) return true
+  if (!membro.ativo) return false
+  return membro.role !== 'leitura'
 }
 
 export function podeGerirMembros(

@@ -2,11 +2,18 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
+    function storagePodeEscrever() {
+      return request.auth != null && (
+        !firestore.exists(/databases/(default)/documents/platformMembros/$(request.auth.uid))
+        || firestore.get(/databases/(default)/documents/platformMembros/$(request.auth.uid)).data.role != 'leitura'
+      );
+    }
+
     match /gestaoContratos/{contratoId}/{protocoloId}/{movimentoId}/{fileId}/{fileName} {
       allow read: if request.auth != null
         && firestore.exists(/databases/(default)/documents/gestaoProtocolos/$(protocoloId))
         && firestore.get(/databases/(default)/documents/gestaoProtocolos/$(protocoloId)).data.contratoId == contratoId;
-      allow create: if request.auth != null
+      allow create: if storagePodeEscrever()
         && firestore.exists(/databases/(default)/documents/gestaoProtocolos/$(protocoloId))
         && firestore.get(/databases/(default)/documents/gestaoProtocolos/$(protocoloId)).data.contratoId == contratoId
         && request.resource.size <= 20 * 1024 * 1024
@@ -15,31 +22,42 @@ service firebase.storage {
           || fileName.matches('(?i).*\\.(pdf|png|jpe?g|docx?|txt)$')
         );
       allow update: if false;
-      allow delete: if request.auth != null
+      allow delete: if storagePodeEscrever()
         && firestore.exists(/databases/(default)/documents/gestaoProtocolos/$(protocoloId))
         && firestore.get(/databases/(default)/documents/gestaoProtocolos/$(protocoloId)).data.contratoId == contratoId;
     }
 
     match /solicitacoes/{solicitacaoId}/{fileName} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow write: if storagePodeEscrever();
     }
 
     match /solicitacoes/{solicitacaoId}/relatorios/{fileName} {
-      allow read, write: if request.auth != null
+      allow read: if request.auth != null;
+      allow write: if storagePodeEscrever()
         && request.resource.size <= 20 * 1024 * 1024
         && request.resource.contentType == 'application/pdf';
     }
 
+    match /goldenCases/{userId}/{fileName} {
+      allow read: if request.auth != null;
+      allow create: if storagePodeEscrever()
+        && request.auth.uid == userId
+        && request.resource.size <= 50 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+      allow update, delete: if false;
+    }
+
     match /concessionarias/{concessionariaId}/logo {
       allow read: if request.auth != null;
-      allow write: if request.auth != null
+      allow write: if storagePodeEscrever()
         && request.resource.size < 2 * 1024 * 1024
         && request.resource.contentType.matches('image/(png|jpeg)');
     }
 
     match /concessionarias/{concessionariaId}/normas/{fileName} {
       allow read: if request.auth != null;
-      allow write: if request.auth != null
+      allow write: if storagePodeEscrever()
         && request.resource.size < 15 * 1024 * 1024
         && (
           request.resource.contentType == 'application/pdf'

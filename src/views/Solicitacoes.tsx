@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { podeEscrever } from '../config/platformAcesso'
+import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { Plus, FileText, MapPin, Calendar, AlertCircle, Sparkles, Eye, CheckCircle, XCircle, Pencil } from 'lucide-react'
 import {
@@ -25,6 +27,8 @@ import './Solicitacoes.css'
 
 export default function Solicitacoes() {
   const navigate = useNavigate()
+  const { membro } = usePlatformMember()
+  const escreve = podeEscrever(membro)
   const location = useLocation()
   const [solicitacoes, setSolicitacoes] = useState<SolicitacaoListaItem[]>([])
   const [cursorId, setCursorId] = useState<string | null>(null)
@@ -64,6 +68,9 @@ export default function Solicitacoes() {
     assertividadeScore?: SolicitacaoWithFiles['assertividadeScore']
     dadosExtraidos?: SolicitacaoWithFiles['dadosExtraidos']
     conferenciaInputs?: SolicitacaoWithFiles['conferenciaInputs']
+    fichaAnalise?: SolicitacaoWithFiles['fichaAnalise']
+    faseProjeto?: string | null
+    interessado?: string | null
   } | null>(null)
   const [modalReanaliseAberto, setModalReanaliseAberto] = useState<SolicitacaoListaItem | null>(null)
   const [aprovandoId, setAprovandoId] = useState<string | null>(null)
@@ -295,6 +302,9 @@ export default function Solicitacoes() {
     feedbackIdsInjetados: solicitacao.feedbackIdsInjetados ?? null,
     assertividadeScore: solicitacao.assertividadeScore ?? null,
     dadosExtraidos: solicitacao.dadosExtraidos,
+    fichaAnalise: solicitacao.fichaAnalise,
+    faseProjeto: solicitacao.faseProjeto,
+    interessado: solicitacao.interessado,
     conferenciaInputs: solicitacao.conferenciaInputs,
   })
 
@@ -358,6 +368,7 @@ export default function Solicitacoes() {
     novosPDFs?: File[],
     tiposProjetoPraComparar?: string[],
     escopoAnalise?: EscopoAnalise,
+    etapa?: import('../models/Solicitacao').AnaliseEtapa | null,
   ) => {
     if (!modalReanaliseAberto?.id) return
 
@@ -372,6 +383,7 @@ export default function Solicitacoes() {
         novosPDFs,
         tiposProjetoPraComparar,
         escopoAnalise,
+        etapa,
       )
 
       setModalReanaliseAberto(null)
@@ -478,6 +490,7 @@ export default function Solicitacoes() {
         <button
           className="btn-nova-solicitacao"
           onClick={() => navigate('/nova-solicitacao')}
+          hidden={!escreve}
         >
           <Plus size={20} />
           Nova Solicitação
@@ -528,6 +541,7 @@ export default function Solicitacoes() {
           <button
             className="btn-nova-solicitacao"
             onClick={() => navigate('/nova-solicitacao')}
+          hidden={!escreve}
           >
             <Plus size={20} />
             Criar Primeira Solicitação
@@ -663,7 +677,7 @@ export default function Solicitacoes() {
 
                     <footer className="solicitacao-actions">
                       <div className="solicitacao-actions-row">
-                        <button
+                        {escreve && <button
                           type="button"
                           className="btn-ver-relatorio"
                           onClick={() => navigate(`/solicitacoes/${solicitacao.id}/editar`)}
@@ -671,7 +685,7 @@ export default function Solicitacoes() {
                         >
                           <Pencil size={16} aria-hidden />
                           Editar
-                        </button>
+                        </button>}
                         {podeMostrarRelatorio(solicitacao) ? (
                           <button
                             type="button"
@@ -687,7 +701,7 @@ export default function Solicitacoes() {
                         )}
                       </div>
 
-                      <button
+                      {escreve && <button
                         type="button"
                         className="btn-reanalisar solicitacao-action-primary"
                         onClick={() => {
@@ -714,9 +728,9 @@ export default function Solicitacoes() {
                             : solicitacao.analisadoPorIA
                               ? 'Reanalisar'
                               : 'Primeira análise'}
-                      </button>
+                      </button>}
 
-                      {decisaoPendente && (
+                      {escreve && decisaoPendente && (
                         <div className="solicitacao-actions-row solicitacao-actions-row--decisao">
                           <button
                             type="button"
@@ -763,6 +777,7 @@ export default function Solicitacoes() {
 
       {relatorioAberto && (
         <RelatorioViewer
+          key={relatorioAberto.solicitacaoId}
           solicitacaoId={relatorioAberto.solicitacaoId}
           relatorio={relatorioAberto.relatorio}
           titulo={relatorioAberto.titulo}
@@ -781,6 +796,10 @@ export default function Solicitacoes() {
           assertividadeScore={relatorioAberto.assertividadeScore}
           dadosExtraidos={relatorioAberto.dadosExtraidos}
           conferenciaInputs={relatorioAberto.conferenciaInputs}
+          fichaAnalise={relatorioAberto.fichaAnalise}
+          faseProjeto={relatorioAberto.faseProjeto}
+          interessado={relatorioAberto.interessado}
+          somenteLeitura={!escreve}
           onRelatorioAtualizado={(resultado) => {
             setSolicitacoes((prev) =>
               prev.map((s) => (s.id === resultado.id ? mergeFullIntoLista(resultado) : s)),
@@ -811,6 +830,7 @@ export default function Solicitacoes() {
         <ModalReanalise
           titulo={modalReanaliseAberto.titulo}
           tipoRelatorioAtual={modalReanaliseAberto.tipoRelatorio ?? undefined}
+          tipoAnaliseId={modalReanaliseAberto.tipoAnaliseId}
           tipoAnaliseNome={
             modalReanaliseAberto.tipoAnaliseNomeUsado ||
             modalReanaliseAberto.tipoAnaliseDescricao ||

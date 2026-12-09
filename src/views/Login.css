@@ -141,10 +141,12 @@
   flex-shrink: 0;
 }
 
-.input-shell input {
+.login-form .form-group .input-shell input {
   width: 100%;
   border: none;
   background: transparent;
+  border-radius: 0;
+  box-shadow: none;
   padding: 13px 0;
   font-size: 16px;
   color: #213c68;
