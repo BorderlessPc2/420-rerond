@@ -86,22 +86,22 @@ Uma solicitação já concluída (POC, ECO101) aberta em Solicitações. A ficha
 
 ---
 
-## Verificação pedida no app do Firebase
+## Verificação no app do Firebase e site base-infra
 
-Nesta mesma data, **foi solicitada a verificação de acesso pelo aplicativo do Firebase**.
+A verificação de acesso foi solicitada pelo aplicativo do Firebase. Com a conta `borderlessrerond@gmail.com`, o primeiro nome da lista estava livre.
 
-O CLI está autenticado como `borderlesspc12@gmail.com`. Ao listar os sites de Hosting do projeto `rerond-c747b`, a API respondeu **403** (`The caller does not have permission`). Por isso o site adicional **não foi criado** nesta entrega. Não foi inventado outro sufixo e o site `rerond-c747b.web.app` não foi mexido.
+| Item | Resultado |
+|------|-----------|
+| Site | `base-infra` no projeto `rerond-c747b` |
+| URL nova | https://base-infra.web.app |
+| URL que permanece | https://rerond-c747b.web.app |
+| Publicação | O mesmo `dist` foi publicado nos dois sites |
+| Login | `base-infra.web.app` e `base-infra.firebaseapp.com` entraram nos Authorized domains |
+| Ícone da aba | A logo da Baseinfra (`/logo420.png`) substituiu a marca padrão do Vite |
 
-Quando essa verificação liberar o projeto, o próximo passo é criar o primeiro nome livre, nesta ordem, e parar no primeiro que existir:
+Os outros nomes (`base-infra-consultoria`, `base-infra-projetos`, `base-infra-2022`) não foram tentados.
 
-1. `base-infra`
-2. `base-infra-consultoria`
-3. `base-infra-projetos`
-4. `base-infra-2022`
-
-Publicar o `dist` nesse site, incluir o host nos Authorized domains do Authentication, e manter os dois endereços servindo a mesma aplicação. A URL que o Renan envia é a nova.
-
-As regras de Firestore e Storage e as Cloud Functions desta branch também **não foram publicadas**. Em produção, o papel somente leitura e o progresso que reflete o job só passam a valer depois do deploy. Até lá, `https://rerond-c747b.web.app` continua na versão anterior.
+As regras de Firestore e Storage e as Cloud Functions desta branch **ainda não foram publicadas**. A interface nova já está nos dois endereços. O papel somente leitura, a ficha gravada pelo job e o progresso que reflete o fim da análise passam a valer quando essas functions e regras forem publicadas.
 
 ---
 
@@ -150,9 +150,8 @@ A ficha do print 6 foi montada na abertura a partir do checklist já gravado. Ai
 
 ## Pendências
 
-1. **Verificação no app do Firebase** — destrava a criação do site `base-infra*` e o deploy.
-2. **Deploy** de `firestore.rules`, `storage.rules` e functions, depois o Hosting do site novo. Sem isso, produção não tem ficha por volume, papel leitura nem o progresso corrigido.
-3. O relatório anterior do mesmo dia (`docs/RELATORIO-IMPLEMENTACAO-2026-12-08.md`, Midialand e índice de PDF) é outro assunto e não faz parte deste commit.
+1. **Deploy** de `firestore.rules`, `storage.rules` e functions. A interface já está em https://base-infra.web.app e em https://rerond-c747b.web.app. Sem esse deploy, o papel somente leitura, a ficha gravada pelo job e o progresso corrigido ainda não valem em produção.
+2. O relatório anterior do mesmo dia (`docs/RELATORIO-IMPLEMENTACAO-2026-12-08.md`, Midialand e índice de PDF) é outro assunto e não faz parte deste commit.
 
 ---
 
@@ -161,10 +160,10 @@ A ficha do print 6 foi montada na abertura a partir do checklist já gravado. Ai
 | Item | Valor |
 |------|--------|
 | Repositório | https://github.com/BorderlessPc2/420-rerond |
-| App em produção (versão anterior) | https://rerond-c747b.web.app |
+| App | https://base-infra.web.app e https://rerond-c747b.web.app |
 | Projeto Firebase | `rerond-c747b` |
 | Prints | `docs/prints-2026-12-08/` |
 
 ---
 
-*Borderless / Baseinfra — 08/12/2026. Implementação da spec de feedback da reunião. A verificação de acesso foi solicitada pelo aplicativo do Firebase e o site adicional fica para o momento em que essa permissão existir.*
+*Borderless / Baseinfra — 08/12/2026. Implementação da spec de feedback da reunião. O site https://base-infra.web.app está no ar com a mesma aplicação de https://rerond-c747b.web.app. Functions e regras desta branch ainda não foram publicadas.*
