@@ -1,4 +1,11 @@
 import { FieldValue, type DocumentReference, getFirestore } from "firebase-admin/firestore";
+import {
+  aplicarResultadoNaFicha,
+  apontamentosDeItens,
+  identificacaoDaSolicitacao,
+  parseEtapa,
+  runCompatibilizacao,
+} from "./fichaAnalise";
 import { getStorage } from "firebase-admin/storage";
 import {
   initOpenAI,
@@ -133,6 +140,7 @@ interface ArquivoMetaDoc {
   url: string;
   nome: string;
   tipoDocumento?: string;
+  volumeId?: string;
 }
 
 async function updateJob(
@@ -202,6 +210,7 @@ function parseArquivosMeta(value: unknown): ArquivoMetaDoc[] {
         url: String(raw.url ?? ""),
         nome: String(raw.nome ?? ""),
         tipoDocumento: raw.tipoDocumento ? String(raw.tipoDocumento) : "desconhecido",
+        volumeId: raw.volumeId ? String(raw.volumeId) : undefined,
       };
     })
     .filter((item) => item.url);
@@ -609,13 +618,27 @@ export async function runAnaliseJob(params: {
     const snapshot = await solicitacaoRef.get();
     if (!snapshot.exists) throw new Error("Solicitação não encontrada.");
     const data = snapshot.data()!;
+    const etapa = parseEtapa(data.analiseEtapa);
+    if (etapa?.tipo === "compatibilizacao") {
+      await runCompatibilizacao({
+        jobRef,
+        solicitacaoRef,
+        jobId: params.jobId,
+        data,
+      });
+      return;
+    }
 
     const escopoAnalise = (jobData.escopoAnalise ?? {}) as EscopoAnalisePrompt;
     const tiposProjetoPraComparar = Array.isArray(jobData.tiposProjetoPraComparar)
       ? jobData.tiposProjetoPraComparar.filter((item: unknown) => isValidTipo(item))
       : [];
-    const promptCustomizado =
+    let promptCustomizado =
       typeof jobData.promptCustomizado === "string" ? jobData.promptCustomizado.trim() : "";
+    if (etapa?.tipo === "volume") {
+      const nomeVolume = etapa.volumeNome || etapa.volumeId || "volume";
+      promptCustomizado = `${promptCustomizado}\n\nETAPA: analise somente ${nomeVolume}. Não exija documento de outro volume que esta solicitação ainda não enviou nesta etapa.`.trim();
+    }
 
     const arquivos: string[] = Array.isArray(data.arquivos) ? data.arquivos : [];
     const arquivosMeta = parseArquivosMeta(data.arquivosMeta);
@@ -656,8 +679,14 @@ export async function runAnaliseJob(params: {
         console.error(`Erro ao baixar PDF: ${url}`, err);
       }
     }
+    const pdfsDoVolume = etapa?.tipo === "volume" && etapa.volumeId
+      ? pdfBuffersRaw.filter((pdf) => {
+          const meta = arquivosMeta.find((item) => item.url === pdf.url);
+          return meta?.volumeId === etapa.volumeId;
+        })
+      : pdfBuffersRaw;
     const { incluidos: pdfBuffersLimited, omitidos: pdfsOmitidos } =
-      aplicarLimitesPdf(pdfBuffersRaw);
+      aplicarLimitesPdf(pdfsDoVolume);
     lastStage = "extract";
 
     // Fatia PDFs grandes em partes por páginas (overlap) para não estourar contexto.
@@ -1627,9 +1656,19 @@ export async function runAnaliseJob(params: {
       parecerTecnico: escopoAnalise.gerarParecerTecnico ? parecerFinal : null,
       analisadoPorIA: true,
       analisadoEm: FieldValue.serverTimestamp(),
-      activeAnaliseJobId: null,
       analiseJobStatus: "completed",
       analiseJobProgress: 100,
+      fichaAnalise: aplicarResultadoNaFicha({
+        anterior: dataAntes.fichaAnalise,
+        identificacao: identificacaoDaSolicitacao(
+          { ...dataAntes, tipoAnaliseNomeUsado: tipoAnaliseDoc?.nome ?? dataAntes.tipoAnaliseNomeUsado },
+          mergedDados as Record<string, unknown>,
+        ),
+        apontamentos: apontamentosDeItens(checklistFinal),
+        etapa: parseEtapa(dataAntes.analiseEtapa),
+        tipoAnaliseId: typeof dataAntes.tipoAnaliseId === "string" ? dataAntes.tipoAnaliseId : null,
+      }),
+      analiseEtapa: FieldValue.delete(),
       analiseVersaoAtual: versaoCorrente,
       feedbackIdsInjetados,
       goldenCaseIdsInjetados,

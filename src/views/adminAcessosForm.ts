@@ -72,7 +72,7 @@ export function validarFormAcesso(
   const senha = form.password.trim()
   if (senha && (senha.length < 8 || senha.length > 128)) erros.password = MSG_SENHA
 
-  if (form.role === 'membro') {
+  if (form.role === 'membro' || form.role === 'leitura') {
     if (form.modulos.length === 0) erros.modulos = MSG_MODULO
     if (form.modulos.includes('gestao_contratos')) {
       if (opts.contratosDisponiveis === 0) erros.contratos = MSG_SEM_CONTRATOS

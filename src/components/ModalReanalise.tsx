@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { X, Sparkles, Upload, FileText } from 'lucide-react'
-import type { EscopoAnalise } from '../models/Solicitacao'
+import type { AnaliseEtapa, EscopoAnalise } from '../models/Solicitacao'
+import { volumesDoTipo } from '../config/volumesAnalise'
 import { useOverlayDismiss } from '../hooks/useOverlayDismiss'
 import SolicitacaoLoadingSkeleton from './solicitacao/SolicitacaoLoadingSkeleton'
 import { humanizeAnaliseErrorMessage } from '../utils/analiseErrorMessage'
@@ -17,6 +18,7 @@ interface ModalReanaliseProps {
   titulo: string
   tipoRelatorioAtual?: string
   /** Tipo de análise (domínio) já vinculado à solicitação — não misturar na reanálise. */
+  tipoAnaliseId?: string | null
   tipoAnaliseNome?: string | null
   concessionariaId?: string | null
   numeroRevisao?: string | null
@@ -26,7 +28,8 @@ interface ModalReanaliseProps {
     promptCustomizado?: string,
     novosPDFs?: File[],
     tiposProjetoPraComparar?: string[],
-    escopoAnalise?: EscopoAnalise
+    escopoAnalise?: EscopoAnalise,
+    etapa?: AnaliseEtapa | null,
   ) => Promise<void>
   onClose: () => void
 }
@@ -34,6 +37,7 @@ interface ModalReanaliseProps {
 export default function ModalReanalise({ 
   titulo, 
   tipoRelatorioAtual,
+  tipoAnaliseId,
   tipoAnaliseNome,
   concessionariaId,
   numeroRevisao,
@@ -52,6 +56,8 @@ export default function ModalReanalise({
     gerarChecklistConformidade: true,
     gerarParecerTecnico: true,
   })
+  const volumes = volumesDoTipo(tipoAnaliseId)
+  const [etapaId, setEtapaId] = useState(volumes[0]?.id ?? '')
   const [loading, setLoading] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -125,11 +131,21 @@ export default function ModalReanalise({
     setLoading(true)
 
     try {
+      const etapa: AnaliseEtapa | null = volumes.length === 0
+        ? null
+        : etapaId === 'compatibilizacao'
+          ? { tipo: 'compatibilizacao' }
+          : {
+              tipo: 'volume',
+              volumeId: etapaId || volumes[0].id,
+              volumeNome: volumes.find((volume) => volume.id === (etapaId || volumes[0].id))?.nome,
+            }
       await onConfirm(
         usarPromptCustomizado && promptCustomizado ? promptCustomizado : undefined,
         novosPDFs.length > 0 ? novosPDFs : undefined,
         tiposProjetoSelecionados.length > 0 ? tiposProjetoSelecionados : undefined,
-        escopoAnalise
+        escopoAnalise,
+        etapa,
       )
       onClose()
     } catch (error: unknown) {
@@ -394,6 +410,18 @@ export default function ModalReanalise({
                 </div>
               )}
             </div>
+
+            {volumes.length > 0 && (
+              <label className="modal-reanalise-hint">
+                Etapa
+                <select value={etapaId || volumes[0].id} onChange={(event) => setEtapaId(event.target.value)}>
+                  {volumes.map((volume) => (
+                    <option key={volume.id} value={volume.id}>{volume.nome}</option>
+                  ))}
+                  <option value="compatibilizacao">Compatibilizar volumes</option>
+                </select>
+              </label>
+            )}
 
             {erro && (
               <div className="modal-reanalise-error">

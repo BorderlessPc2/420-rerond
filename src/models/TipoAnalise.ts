@@ -41,6 +41,8 @@ export type TipoAnalise = {
   /** Checklist próprio deste tipo (não misturar com outros). */
   requisitos: RequisitoTipoAnalise[]
   promptOrientacao?: string
+  /** PIT / obra PER quando o formulário não pergunta de novo. */
+  tipoRelatorioPadrao?: 'pit' | 'obra_per' | 'obra_nao_per'
   ativo: boolean
   createdAt?: Date
   updatedAt?: Date
@@ -168,6 +170,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
     slug: 'ocupacao-faixa',
     categoria: 'ocupacao_faixa',
     descricao: 'Análise de ocupações (redes, travessias, interferências) na faixa de domínio.',
+    tipoRelatorioPadrao: 'pit',
     finalidade: 'Verificar conformidade documental e técnica de ocupação.',
     normasFontes: ['ANTT_SUROD_13_2025', 'ANTT_SUROD_111_2025', 'DNIT_738_SINALIZACAO_OBRAS'],
     documentosSugeridos: [
@@ -187,6 +190,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
     slug: 'poc',
     categoria: 'poc',
     descricao: 'Tipologia POC (Projeto de Ocupação) — Ecovias Capixaba/Araguaia e equivalentes.',
+    tipoRelatorioPadrao: 'pit',
     finalidade: 'Checklist específico de POC (material cliente).',
     normasFontes: [
       'ANTT_SUROD_13_2025',
@@ -212,6 +216,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
     slug: 'acesso',
     categoria: 'acesso',
     descricao: 'Análise de projetos de acesso à rodovia / propriedade lindeira.',
+    tipoRelatorioPadrao: 'pit',
     finalidade: 'Verificar conformidade de acessos (IPR 728 / DER).',
     normasFontes: [
       'IPR_728_ACESSOS',
@@ -230,6 +235,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
     slug: 'pac',
     categoria: 'pac',
     descricao: 'PAC genérico — prefira PAC Viabilidade ou PAC Executivo quando a fase for conhecida.',
+    tipoRelatorioPadrao: 'pit',
     finalidade: 'Verificar conformidade de PAC.',
     normasFontes: ['ANTT_SUROD_12_2025', 'ANTT_SUROD_111_2025', 'IPR_728_ACESSOS'],
     documentosSugeridos: ['requerimento', 'memorial_descritivo', 'plano_trabalho', 'art'],
@@ -243,6 +249,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
     slug: 'pac-viabilidade',
     categoria: 'pac',
     descricao: 'PAC na fase de viabilidade — checklist Ecovias Capixaba (material cliente).',
+    tipoRelatorioPadrao: 'pit',
     finalidade: 'Checklist de PAC Viabilidade.',
     normasFontes: [
       'ANTT_SUROD_12_2025',
@@ -268,6 +275,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
     slug: 'pac-executivo',
     categoria: 'pac',
     descricao: 'PAC executivo — checklist Capixaba/Araguaia (material cliente).',
+    tipoRelatorioPadrao: 'pit',
     finalidade: 'Checklist de PAC Executivo com múltiplas disciplinas.',
     normasFontes: [
       'ANTT_SUROD_12_2025',
@@ -297,6 +305,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
     slug: 'ppu',
     categoria: 'ppu',
     descricao: 'Projeto de Permissão de Uso (PPU) — checklist cliente (não confundir com POC/PAC).',
+    tipoRelatorioPadrao: 'pit',
     finalidade: 'Checklist de permissão de uso / ocupação da FXD.',
     normasFontes: [
       'ANTT_SUROD_12_2025',
@@ -315,6 +324,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
     slug: 'pan',
     categoria: 'pan',
     descricao: 'PAN — anuência/confrontação de imóvel vs faixa de domínio (Ecovias Capixaba).',
+    tipoRelatorioPadrao: 'pit',
     finalidade: 'Checklist de anuência/confrontação — não tratar como PAC ou POC.',
     normasFontes: ['ANTT_SUROD_13_2025', 'ANTT_SUROD_111_2025'],
     documentosSugeridos: ['requerimento', 'memorial_descritivo', 'planta_baixa', 'art'],
@@ -328,6 +338,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
     slug: 'outro',
     categoria: 'outro',
     descricao: 'Tipo extensível — descrever a finalidade na solicitação ou no cadastro.',
+    tipoRelatorioPadrao: 'pit',
     finalidade: 'Casos pontuais sem tipo pré-cadastrado.',
     normasFontes: [],
     documentosSugeridos: [],

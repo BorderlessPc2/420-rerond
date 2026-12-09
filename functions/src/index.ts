@@ -8,7 +8,7 @@ import { onObjectFinalized } from "firebase-functions/v2/storage";
 import { preprocessSolicitacaoStorageObject } from "./services/solicitacaoDocumentPreprocess";
 import { reindexSolicitacaoDocumentos as reindexSolicitacaoDocumentosCore } from "./services/reindexSolicitacaoDocumentos";
 import { defineSecret, defineString } from "firebase-functions/params";
-import { handleAdminPlatformMembro } from "./platformMembros";
+import { assertPodeEscrever, handleAdminPlatformMembro } from "./platformMembros";
 import { handleListSolicitacoesLeve } from "./solicitacoesLista";
 
 import {
@@ -368,6 +368,7 @@ export const analisarSolicitacao = onCall(
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
     }
+    await assertPodeEscrever(request);
 
     const solicitacaoId = String(request.data?.solicitacaoId ?? "").trim();
     if (!solicitacaoId) {
@@ -482,6 +483,7 @@ export const gerenciarFilaAnalise = onCall(
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
     }
+    await assertPodeEscrever(request);
 
     const action = String(request.data?.action ?? "").trim();
     const userId = request.auth.uid;
@@ -855,6 +857,7 @@ export const formatarRelatorioComplementos = onCall(
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
     }
+    await assertPodeEscrever(request);
 
     const solicitacaoId = String(request.data?.solicitacaoId ?? "").trim();
     if (!solicitacaoId) {
@@ -1042,6 +1045,7 @@ export const reindexSolicitacaoDocumentos = onCall(
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
     }
+    await assertPodeEscrever(request);
     const solicitacaoId = request.data?.solicitacaoId;
     if (typeof solicitacaoId !== "string" || !solicitacaoId.trim()) {
       throw new HttpsError("invalid-argument", "Informe solicitacaoId.");

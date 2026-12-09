@@ -7,6 +7,7 @@ import {
   getDocs,
   orderBy,
   query,
+  deleteField,
   serverTimestamp,
   updateDoc,
   type DocumentData,
@@ -15,6 +16,7 @@ import {
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { httpsCallable } from 'firebase/functions'
 import type {
+  AnaliseEtapa,
   ArquivoMeta,
   ComplementoChecklistItem,
   ConferenciaInput,
@@ -32,6 +34,7 @@ import {
 } from './analiseJobService'
 import { podeMostrarRelatorio, type SolicitacaoListaItem } from './solicitacaoLista'
 import type { AnaliseJobState } from '../../models/AnaliseJob'
+import { parseAnaliseEtapa, parseFichaSalva } from '../../utils/fichaAnalise'
 
 export type { SolicitacaoListaItem } from './solicitacaoLista'
 export { podeMostrarRelatorio } from './solicitacaoLista'
@@ -90,6 +93,7 @@ const parseArquivosMeta = (value: unknown): ArquivoMeta[] => {
         mimeType: raw.mimeType ? String(raw.mimeType) : undefined,
         tamanhoBytes: typeof raw.tamanhoBytes === 'number' ? raw.tamanhoBytes : undefined,
         uploadedAt: raw.uploadedAt ? String(raw.uploadedAt) : undefined,
+        volumeId: raw.volumeId ? String(raw.volumeId) : undefined,
       }
     })
     .filter((item) => item.url)
@@ -300,6 +304,8 @@ const mapSolicitacao = (id: string, data: DocumentData): SolicitacaoWithFiles =>
     memorial: data.memorial ? String(data.memorial) : undefined,
     dataRecebimento: data.dataRecebimento ? String(data.dataRecebimento) : undefined,
     numeroRevisao: data.numeroRevisao ? String(data.numeroRevisao) : undefined,
+    fichaAnalise: parseFichaSalva(data.fichaAnalise),
+    analiseEtapa: parseAnaliseEtapa(data.analiseEtapa),
     tipoRelatorio: data.tipoRelatorio ? (data.tipoRelatorio as Solicitacao['tipoRelatorio']) : undefined,
     parecerTecnico: data.parecerTecnico ? String(data.parecerTecnico) : undefined,
     checklistConformidade: data.checklistConformidade ? String(data.checklistConformidade) : undefined,
@@ -357,6 +363,7 @@ const uploadSolicitacaoFiles = async (
   solicitacaoId: string,
   files: File[],
   fileDocumentTypes?: Record<string, TipoDocumentoAnexo>,
+  fileVolumeIds?: Record<string, string>,
 ): Promise<{ urls: string[]; metas: ArquivoMeta[] }> => {
   await ensureAuthenticatedUpload()
 
@@ -380,6 +387,7 @@ const uploadSolicitacaoFiles = async (
         mimeType: file.type || undefined,
         tamanhoBytes: file.size,
         uploadedAt: new Date().toISOString(),
+        volumeId: fileVolumeIds?.[fileKey],
       }
       return { url, meta }
     } catch (error: unknown) {
@@ -447,6 +455,7 @@ export const createSolicitacao = async (
   files: File[] = [],
   fileDocumentTypes?: Record<string, TipoDocumentoAnexo>,
   fileDocumentLabels?: Record<string, string>,
+  fileVolumeIds?: Record<string, string>,
 ): Promise<string> => {
   let createdId: string | null = null
 
@@ -462,6 +471,7 @@ export const createSolicitacao = async (
       created.id,
       files,
       fileDocumentTypes,
+      fileVolumeIds,
     )
     const arquivosMeta = arquivosMetaRaw.map((meta, index) => {
       const file = files[index]
@@ -846,6 +856,7 @@ export const iniciarAnaliseSolicitacao = async (
   novosPDFs?: File[],
   tiposProjetoPraComparar?: string[],
   escopoAnalise?: EscopoAnalise,
+  etapa?: AnaliseEtapa | null,
 ): Promise<EnqueueAnaliseResult> => {
   if (novosPDFs?.length) {
     const solicitacaoAtual = await getSolicitacaoById(id)
@@ -853,7 +864,14 @@ export const iniciarAnaliseSolicitacao = async (
       throw new Error('Solicitação não encontrada')
     }
 
-    const { urls: novasUrls, metas: novasMetas } = await uploadSolicitacaoFiles(id, novosPDFs)
+    const { urls: novasUrls, metas: novasMetas } = await uploadSolicitacaoFiles(
+      id,
+      novosPDFs,
+      undefined,
+      etapa?.volumeId
+        ? Object.fromEntries(novosPDFs.map((file) => [`${file.name}-${file.size}-${file.lastModified}`, etapa.volumeId!]))
+        : undefined,
+    )
     const arquivosAtualizados = [...(solicitacaoAtual.arquivos ?? []), ...novasUrls]
     const arquivosMetaAtualizados = [
       ...(solicitacaoAtual.arquivosMeta ?? []),
@@ -867,6 +885,11 @@ export const iniciarAnaliseSolicitacao = async (
       updatedAt: serverTimestamp(),
     })
   }
+
+  await updateDoc(doc(db, COLLECTION_NAME, id), {
+    analiseEtapa: etapa ?? deleteField(),
+    updatedAt: serverTimestamp(),
+  })
 
   return enqueueAnaliseJob({
     solicitacaoId: id,

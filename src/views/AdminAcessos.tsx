@@ -430,6 +430,7 @@ export default function AdminAcessos() {
                     onChange={(e) => setForm({ ...form, role: e.target.value as PlatformRole })}
                   >
                     <option value="membro">Membro (acesso configurável)</option>
+                    <option value="leitura">Somente leitura</option>
                     <option value="admin">Administrador (todos os módulos, exceto promoção super)</option>
                   </select>
                 </label>
@@ -462,7 +463,7 @@ export default function AdminAcessos() {
               <p className="admin-acessos-hint">Administrador enxerga todos os módulos e contratos.</p>
             )}
 
-            {form.role === 'membro' && (
+            {(form.role === 'membro' || form.role === 'leitura') && (
               <>
                 <fieldset className="admin-acessos-fieldset">
                   <legend>Módulos visíveis</legend>
@@ -569,7 +570,7 @@ export default function AdminAcessos() {
                   <span>{m.email}</span>
                   <span>{rotuloPapel(m.role)}</span>
                   <span>
-                    {m.role === 'membro'
+                    {m.role === 'membro' || m.role === 'leitura'
                       ? `${m.modulos.length} módulo(s) · ${m.gestaoContratoIds.length} contrato(s)`
                       : 'Acesso ampliado'}
                   </span>

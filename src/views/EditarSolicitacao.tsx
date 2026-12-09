@@ -23,11 +23,15 @@ import { listOrganizacoes } from '../services/organizacao/organizacaoService'
 import type { Organizacao } from '../models/Organizacao'
 import { listTiposAnalise } from '../services/tipoAnalise/tipoAnaliseService'
 import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
+import { usePlatformMember } from '../auth/PlatformMemberProvider'
+import { podeEscrever } from '../config/platformAcesso'
 import './NovaSolicitacao.css'
 
 export default function EditarSolicitacao() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const { membro } = usePlatformMember()
+  const escreve = podeEscrever(membro)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const replaceInputRef = useRef<HTMLInputElement>(null)
 
@@ -294,6 +298,14 @@ export default function EditarSolicitacao() {
     } finally {
       setSaving(false)
     }
+  }
+
+  if (!escreve) {
+    return (
+      <div className="nova-solicitacao-page">
+        <p>Este acesso é somente leitura.</p>
+      </div>
+    )
   }
 
   if (loading) {

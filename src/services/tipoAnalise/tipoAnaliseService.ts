@@ -67,6 +67,7 @@ const enrichFromSeed = (tipo: TipoAnalise): TipoAnalise => {
     descricao: seed.descricao || tipo.descricao,
     finalidade: seed.finalidade || tipo.finalidade,
     categoria: seed.categoria || tipo.categoria,
+    tipoRelatorioPadrao: seed.tipoRelatorioPadrao ?? tipo.tipoRelatorioPadrao,
   }
 }
 
