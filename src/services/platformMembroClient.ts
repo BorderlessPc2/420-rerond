@@ -34,19 +34,38 @@ export async function checarEmailPlataforma(email: string, ignorarUid?: string):
 
 export async function criarPlatformMembro(payload: UpsertMembroPayload): Promise<{
   uid: string
+  conviteEnviado: boolean
   senhaProvisoria: string
 }> {
   const res = await callable()({ action: 'create', payload })
-  const data = res.data as { uid: string; senhaProvisoria?: string }
-  return { uid: data.uid, senhaProvisoria: data.senhaProvisoria ?? '' }
+  const data = res.data as { uid: string; conviteEnviado?: boolean; senhaProvisoria?: string }
+  return {
+    uid: data.uid,
+    conviteEnviado: Boolean(data.conviteEnviado),
+    senhaProvisoria: data.senhaProvisoria ?? '',
+  }
 }
 
 export async function atualizarPlatformMembro(
   payload: UpsertMembroPayload & { uid: string },
-): Promise<{ uid: string; senhaDefinida: boolean }> {
+): Promise<{ uid: string; senhaDefinida: boolean; conviteEnviado: boolean }> {
   const res = await callable()({ action: 'update', payload })
-  const data = res.data as { uid: string; senhaDefinida?: boolean }
-  return { uid: data.uid, senhaDefinida: Boolean(data.senhaDefinida) }
+  const data = res.data as { uid: string; senhaDefinida?: boolean; conviteEnviado?: boolean }
+  return {
+    uid: data.uid,
+    senhaDefinida: Boolean(data.senhaDefinida),
+    conviteEnviado: Boolean(data.conviteEnviado),
+  }
+}
+
+export async function reenviarConvitePlatformMembro(uid: string): Promise<boolean> {
+  const res = await callable()({ action: 'reenviarConvite', payload: { uid } })
+  const data = res.data as { conviteEnviado?: boolean }
+  return Boolean(data.conviteEnviado)
+}
+
+export async function excluirPlatformMembro(uid: string): Promise<void> {
+  await callable()({ action: 'excluir', payload: { uid } })
 }
 
 export async function confirmarTrocaSenha(password: string): Promise<void> {

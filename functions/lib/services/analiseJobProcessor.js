@@ -4,6 +4,7 @@ exports.isPecaGraficaTipoDocumento = isPecaGraficaTipoDocumento;
 exports.buildDocumentoProjetoLabel = buildDocumentoProjetoLabel;
 exports.runAnaliseJob = runAnaliseJob;
 const firestore_1 = require("firebase-admin/firestore");
+const fichaAnalise_1 = require("./fichaAnalise");
 const storage_1 = require("firebase-admin/storage");
 const openaiService_1 = require("./openaiService");
 const normasService_1 = require("./normasService");
@@ -106,6 +107,7 @@ function parseArquivosMeta(value) {
             url: String(raw.url ?? ""),
             nome: String(raw.nome ?? ""),
             tipoDocumento: raw.tipoDocumento ? String(raw.tipoDocumento) : "desconhecido",
+            volumeId: raw.volumeId ? String(raw.volumeId) : undefined,
         };
     })
         .filter((item) => item.url);
@@ -432,11 +434,25 @@ async function runAnaliseJob(params) {
         if (!snapshot.exists)
             throw new Error("Solicitação não encontrada.");
         const data = snapshot.data();
+        const etapa = (0, fichaAnalise_1.parseEtapa)(data.analiseEtapa);
+        if (etapa?.tipo === "compatibilizacao") {
+            await (0, fichaAnalise_1.runCompatibilizacao)({
+                jobRef,
+                solicitacaoRef,
+                jobId: params.jobId,
+                data,
+            });
+            return;
+        }
         const escopoAnalise = (jobData.escopoAnalise ?? {});
         const tiposProjetoPraComparar = Array.isArray(jobData.tiposProjetoPraComparar)
             ? jobData.tiposProjetoPraComparar.filter((item) => isValidTipo(item))
             : [];
-        const promptCustomizado = typeof jobData.promptCustomizado === "string" ? jobData.promptCustomizado.trim() : "";
+        let promptCustomizado = typeof jobData.promptCustomizado === "string" ? jobData.promptCustomizado.trim() : "";
+        if (etapa?.tipo === "volume") {
+            const nomeVolume = etapa.volumeNome || etapa.volumeId || "volume";
+            promptCustomizado = `${promptCustomizado}\n\nETAPA: analise somente ${nomeVolume}. Não exija documento de outro volume que esta solicitação ainda não enviou nesta etapa.`.trim();
+        }
         const arquivos = Array.isArray(data.arquivos) ? data.arquivos : [];
         const arquivosMeta = parseArquivosMeta(data.arquivosMeta);
         const concessionariaId = data.concessionariaId ? String(data.concessionariaId) : null;
@@ -466,7 +482,13 @@ async function runAnaliseJob(params) {
                 console.error(`Erro ao baixar PDF: ${url}`, err);
             }
         }
-        const { incluidos: pdfBuffersLimited, omitidos: pdfsOmitidos } = aplicarLimitesPdf(pdfBuffersRaw);
+        const pdfsDoVolume = etapa?.tipo === "volume" && etapa.volumeId
+            ? pdfBuffersRaw.filter((pdf) => {
+                const meta = arquivosMeta.find((item) => item.url === pdf.url);
+                return meta?.volumeId === etapa.volumeId;
+            })
+            : pdfBuffersRaw;
+        const { incluidos: pdfBuffersLimited, omitidos: pdfsOmitidos } = aplicarLimitesPdf(pdfsDoVolume);
         lastStage = "extract";
         // Fatia PDFs grandes em partes por páginas (overlap) para não estourar contexto.
         const splitOpts = {
@@ -1235,9 +1257,19 @@ async function runAnaliseJob(params) {
             parecerTecnico: escopoAnalise.gerarParecerTecnico ? parecerFinal : null,
             analisadoPorIA: true,
             analisadoEm: firestore_1.FieldValue.serverTimestamp(),
-            activeAnaliseJobId: null,
             analiseJobStatus: "completed",
             analiseJobProgress: 100,
+            fichaAnalise: (0, fichaAnalise_1.aplicarResultadoNaFicha)({
+                anterior: dataAntes.fichaAnalise,
+                identificacao: (0, fichaAnalise_1.identificacaoDaSolicitacao)({ ...dataAntes, tipoAnaliseNomeUsado: tipoAnaliseDoc?.nome ?? dataAntes.tipoAnaliseNomeUsado }, mergedDados),
+                apontamentos: (0, fichaAnalise_1.apontamentosDeItens)(checklistFinal),
+                etapa: (0, fichaAnalise_1.parseEtapa)(dataAntes.analiseEtapa),
+                tipoAnaliseId: typeof dataAntes.tipoAnaliseId === "string" ? dataAntes.tipoAnaliseId : null,
+                volumesEsperados: (tipoAnaliseDoc?.volumes ?? [])
+                    .map((volume) => volume.id)
+                    .filter(Boolean),
+            }),
+            analiseEtapa: firestore_1.FieldValue.delete(),
             analiseVersaoAtual: versaoCorrente,
             feedbackIdsInjetados,
             goldenCaseIdsInjetados,

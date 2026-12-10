@@ -1,179 +1,133 @@
 # Relatório de implementação — 08/12/2026
 
-Documento para registro interno do que foi entregue no dia: **importação Midialand (Gestão de Contratos)**, correções de build/UI, **índice documental** nas Cloud Functions e procedimentos operacionais.
+Documento interno: **o que foi feito**, **por que foi necessário** e **o que mudou na operação**. Complementa commits `3d4ece3`, `b17f83f`, `fb826d7` na `main`.
 
 ---
 
-## 1. Resumo executivo
+## O que foi implementado e por quê
 
-| Área | Entrega | Estado |
-|------|---------|--------|
-| Importação planilha Midialand | 30 protocolos, 290 pontos no contrato `FvVpj6naZdMkkUaHPvd7` | Concluído (Firestore) |
-| Coordenadas X/Y (UTM) na importação | Conversão UTM → WGS84 por UF | Código + deploy hosting |
-| Build frontend | JSX/`SelectDropdown` corrompidos corrigidos | `npm run build` OK |
-| Cloud Functions | Trigger Storage `preprocessSolicitacaoDocument` (us-east1), reindex callable, trigger `arquivosMeta` | Deploy concluído (commits `3d4ece3`, `b17f83f`) |
-| Script CLI importação | `npm run import:gestao-planilha` | Disponível |
+Esta seção responde diretamente à necessidade de documentar **entregas com justificativa**, não só lista de arquivos.
+
+### 1. Importação em lote da planilha Midialand (Gestão de Contratos)
+
+| O quê | Por quê |
+|-------|---------|
+| **Leitura correta da planilha** com 290 pontos em ~30 protocolos (aba Importação, colunas de protocolo + ponto). | Objetivo do dia: carregar o contrato **Midialand** com os pontos do arquivo `Importacao_Pontos_Midialand_2026-11-24.xlsx` sem erro linha a linha nem mapa vazio. |
+| **Conversão UTM (colunas X/Y) → latitude/longitude (WGS84)** usando zona UTM inferida pela UF do ponto. | A planilha **não usa** `latitude`/`longitude`; usa coordenadas de projeto em UTM. O sistema antigo ou ignorava X/Y (pontos sem mapa) ou, se tratasse X como grau, rejeitava **todas as 290 linhas** (“Coordenadas inválidas”). |
+| **Normalização de `precisao`** (ex.: “Confirmada” → `confirmada`). | Planilha exportada com texto capitalizado; regras Firestore e validação só aceitam `confirmada` \| `aproximada` em minúsculas. |
+| **Ignorar colunas fantasma `__EMPTY` do Excel** e priorizar aba “Importação”. | Exportação Excel gerava dezenas de colunas vazias que poluíam cabeçalhos e podiam confundir o detector de perfil da planilha. |
+| **Carga efetiva no Firestore**: 30 protocolos + 290 pontos vinculados, todos com coordenada. | Antes existiam **290 pontos órfãos** (`protocoloId: null`) e **0 protocolos** — operação impossível de acompanhar por protocolo/mapa. Foi necessário limpar órfãos e reimportar com a lógica corrigida. |
+| **Script `import:gestao-planilha`** (Admin SDK) além da UI. | Permite importar/validar em massa com service account, independente do login na app; usado para garantir a carga Midialand e repetir com `--dry-run` / idempotência. |
+
+**Resultado verificado:** contrato `FvVpj6naZdMkkUaHPvd7` (nome “Midialand”) — 30 protocolos, 290 pontos, 100% com `protocoloId` e lat/lon. Na UI, a lista de Protocolos que você viu (PPUs, contagens de pontos, “Não iniciado”) é essa estrutura.
+
+**Por que `pontosIgnorados: 290` na segunda importação:** regra de negócio intencional — não duplicar código de ponto já existente no mesmo protocolo; não é falha.
 
 ---
 
-## 2. Gestão de Contratos — importação Midialand
+### 2. Refatoração do motor de importação (`gestaoImportacaoCore`)
 
-### 2.1 Problema original
+| O quê | Por quê |
+|-------|---------|
+| Separar **parser/validação** (`gestaoImportacaoCore`) da **gravação Firestore** (`gestaoImportacao`). | O script CLI e os testes precisam da mesma regra da UI, **sem** carregar `import.meta.env` do Vite (que quebrava execução no Node). |
+| Testes automatizados para UTM e agrupamento por protocolo. | Evitar regressão: qualquer mudança em cabeçalho ou coordenada volta a derrubar 290 linhas sem aviso claro. |
 
-Planilha `Importacao_Pontos_Midialand_2026-11-24.xlsx` (aba **Importação**, 290 linhas):
+---
 
-- Coordenadas em colunas **X / Y** (UTM), não em `latitude` / `longitude`.
-- Se X/Y forem interpretados como graus → **290 erros** “Coordenadas inválidas”.
-- Se forem ignorados → pontos sem mapa.
-- Havia **290 pontos órfãos** (`protocoloId: null`) no contrato Midialand, sem protocolos — importação anterior incompleta.
+### 3. Correção de build e deploy do frontend
 
-### 2.2 Correções de software
+| O quê | Por quê |
+|-------|---------|
+| Consertar JSX quebrado após migração parcial para `SelectDropdown` (modais de ponto, contratos, métricas IA, etc.). | **`npm run build` falhava** → impossível publicar a correção de importação UTM na URL de produção; usuário continuaria com versão antiga na web. |
+| Corrigir componente `selectDropdown` (markup inválido). | Erro de sintaxe em cascata em todo o `tsc -b`. |
 
-**Arquivos principais**
+**Por quê isso importa para Midialand:** sem deploy de hosting, só o script CLI teria coordenadas corretas; a tela “Importar planilha” continuaria com comportamento antigo.
 
-- `src/services/gestaoCoordenadasPlanilha.ts` — conversão UTM (WGS84), zona por UF, normalização de `precisao`.
-- `src/services/gestaoImportacaoCore.ts` — parser puro (sem Firebase client); aliases X/Y; filtro `__EMPTY`; aba Importação.
-- `src/services/gestaoImportacao.ts` — reexporta core + gravação Firestore.
-- Testes: `gestaoCoordenadasPlanilha.test.ts`, casos UTM em `gestaoImportacao.test.ts`.
+---
 
-**Comportamento**
+### 4. Índice documental de PDFs (Cloud Functions + Storage)
 
-- Colunas geográficas `latitude`/`longitude` têm prioridade.
-- Sem elas, **X/Y** no padrão UTM (easting/northing) convertem para lat/lon.
-- `precisao`: aceita “Confirmada”, “Aproximada”, etc.
+| O quê | Por quê |
+|-------|---------|
+| **`preprocessSolicitacaoDocument`**: ao finalizar upload de PDF em `solicitacoes/{id}/...`, extrair texto, fatiar em chunks e gravar em subcoleção `documentIndex`. | Análise IA usa RAG sobre documentos do cliente. Reprocessar PDF inteiro a cada job é lento e caro; **índice no upload** reutiliza chunks nas análises seguintes. |
+| Trigger na região **`us-east1`** (mesma do bucket Storage). | Deploy já tinha falhado com erro *“function in southamerica-east1 cannot listen to bucket in us-east1”* — exigência de infra, não opcional. |
+| **`reindexSolicitacaoDocumentos`** (callable) + **`onSolicitacaoArquivosMetaUpdated`**. | PDFs antigos ou metadados alterados sem novo upload não passam pelo Storage trigger; reindex manual e ao mudar `arquivosMeta` mantém índice alinhado aos anexos reais. |
+| Serviços `documentIndexService` / `solicitacaoDocumentPreprocess` em TypeScript no repositório. | Garantir `functions` buildável no CI/deploy (não depender só de `.js` órfão em `lib/`). |
 
-### 2.3 Dados produzidos (produção)
+---
 
-Contrato **Midialand** — ID `FvVpj6naZdMkkUaHPvd7`:
+### 5. `tipoRelatorioPadrao` nos tipos de análise
 
-- **30** protocolos (`gestaoProtocolos`)
-- **290** pontos (`gestaoPontos`)
-- **290/290** com `protocoloId` e coordenadas WGS84
+| O quê | Por quê |
+|-------|---------|
+| Campo no seed/serviço de tipos (`pit`, `obra_per`, `obra_nao_per`). | Reduz inferência errada de PIT/PER quando o formulário não traz `tipoRelatorio` explícito: o tipo de análise cadastrado (ex. PAC, PPU) passa a ter **mapeamento padrão** documentado. |
 
-Reimportação via CLI com dados já existentes retorna `pontosIgnorados: 290` (idempotência por código dentro do protocolo) — comportamento esperado.
+---
 
-### 2.4 Operação
+### 6. Operação, Git e deploy
+
+| O quê | Por quê |
+|-------|---------|
+| Commits na `main`, push, **hosting** + **functions** publicados. | Fechar o ciclo: código, documentação e produção alinhados para Midialand (UI) e pipeline de documentos (backend). |
+| Este relatório. | Registrar **motivo de negócio e causa raiz** para auditoria, onboarding e próximos contratos com planilhas no mesmo formato (UTM + modelo completo). |
+
+---
+
+## Linha do tempo do problema Midialand (causa → efeito)
+
+1. **Planilha** enviada no formato do fornecedor (X/Y UTM, `precisao` capitalizada, muitas colunas `__EMPTY`).
+2. **Importação anterior** gravou pontos sem protocolo (órfãos) ou falhou na validação de coordenadas.
+3. **Correção de software** (UTM, planilha, testes) + **limpeza de órfãos** + **importação admin**.
+4. **Deploy hosting** para a mesma lógica na UI.
+5. **Validação**: 30 grupos na tela Protocolos; mapa com coordenadas WGS84.
+
+---
+
+## Referência técnica (onde está no código)
+
+| Capacidade | Arquivos principais |
+|------------|---------------------|
+| UTM → WGS84 | `src/services/gestaoCoordenadasPlanilha.ts` |
+| Parser importação | `src/services/gestaoImportacaoCore.ts` |
+| Gravação Firestore (UI) | `src/services/gestaoImportacao.ts` |
+| CLI importação | `scripts/importarPlanilhaGestao.ts` |
+| Índice PDF | `functions/src/services/documentIndexService.ts`, `solicitacaoDocumentPreprocess.ts` |
+| Triggers/callables | `functions/src/index.ts` |
+
+---
+
+## Comandos operacionais
 
 ```powershell
 cd C:\borderless\projetos\420-rerond
 
-# Validar planilha
+# Validar planilha (sem gravar)
 npm run import:gestao-planilha -- --arquivo "...\Importacao_Pontos_Midialand_2026-11-24.xlsx" --contrato-id FvVpj6naZdMkkUaHPvd7 --dry-run
-
-# Importar (opcional: --limpar-pontos-sem-protocolo se houver órfãos)
-npm run import:gestao-planilha -- --arquivo "..." --contrato-id FvVpj6naZdMkkUaHPvd7
 
 # Listar contratos
 npm run import:gestao-planilha -- --list-contratos
 ```
 
-Requisito: `firebase-service-account.json` na raiz (ou `GOOGLE_APPLICATION_CREDENTIALS`).
-
-**UI:** Gestão → contrato → **Protocolos** → Importar planilha (após deploy hosting).
+Requisito CLI: `firebase-service-account.json` (ou `GOOGLE_APPLICATION_CREDENTIALS`).
 
 ---
 
-## 3. Frontend — estabilização de build
+## Pendências conscientes
 
-Migração parcial para `SelectDropdown` deixou JSX inválido e impedia `npm run firebase:deploy:hosting`.
-
-**Corrigido em:**
-
-- `src/components/ui/selectDropdown.tsx` (tag `>` duplicada)
-- `src/components/gestao/PontoPainelModal.tsx`
-- `src/views/GestaoPontos.tsx`
-- `src/views/GestaoContratos.tsx`
-- `src/views/gestaoContratoForm.tsx`
-- `src/components/gestao/GestaoTransicaoComposer.tsx`
-- `src/views/MetricasIA.tsx` (bloco duplicado/corrompido)
-- `src/views/EditarSolicitacao.tsx` (`<input` duplicado)
-
-Imports faltantes de `SelectDropdown` adicionados onde o componente já era usado.
+1. **Dois contratos “Midialand”** no Firestore; carga oficial em `FvVpj6naZdMkkUaHPvd7`. Decidir renomear para “Midialand 2026” ou desativar `mtikXnO56GIu3whUGQY1` (vazio).
+2. **Reindex em massa** (`functions/lib/scripts/reindexAllSolicitacoes.js`) — útil para backfill de solicitações antigas; não é o mesmo fluxo da importação Midialand.
+3. Não commitar: `erros-importacao-contratos.xlsx`, `functions/.env.rerond-c747b`, service account.
 
 ---
 
-## 4. Cloud Functions — índice documental e Storage
+## Git e URLs
 
-### 4.1 Motivação
-
-Pré-processar PDFs de solicitações no upload para subcoleção `documentIndex` (chunks para RAG), sem acoplar o parser do cliente.
-
-### 4.2 Implementação
-
-| Peça | Descrição |
-|------|-----------|
-| `preprocessSolicitacaoDocument` | `onObjectFinalized`, bucket `rerond-c747b.firebasestorage.app`, **region `us-east1`** (alinhado ao bucket) |
-| `solicitacaoDocumentPreprocess.ts` | Parse path `solicitacoes/{id}/...pdf`, chama indexação |
-| `documentIndexService.ts` | Hash do path como ID, estados processing/ready/failed, chunks via `extractPdfTextChunks` |
-| `reindexSolicitacaoDocumentos.ts` | Reindexação sob demanda por solicitação |
-| `tiposAnaliseSeed` / `tipoAnaliseService` | Campo `tipoRelatorioPadrao` (pit / obra_per / obra_nao_per) |
-
-**Nota:** Parte do hardening de telemetria/paralelismo do `analiseJobProcessor` permanece na base estável do repositório; o índice documental e o trigger Storage foram integrados com build TypeScript validado.
-
-### 4.3 Deploy
-
-```powershell
-cd C:\borderless\projetos\420-rerond
-npm run firebase:deploy:hosting
-npm run firebase:deploy:functions
-```
-
-Erro clássico evitado: function em `southamerica-east1` escutando bucket `us-east1` — trigger de preprocess **somente em us-east1**.
+| Item | Valor |
+|------|--------|
+| Repositório | https://github.com/BorderlessPc2/420-rerond |
+| Commits | `3d4ece3`, `b17f83f`, `fb826d7` |
+| App | https://rerond-c747b.web.app |
 
 ---
 
-## 5. Scripts e utilitários
-
-| Script | Função |
-|--------|--------|
-| `scripts/importarPlanilhaGestao.ts` | Import admin Firestore |
-| `scripts/analisar-planilha-midialand.mjs` | Diagnóstico da planilha Midialand |
-| `package.json` → `import:gestao-planilha` | Atalho npm |
-
----
-
-## 6. Testes executados
-
-- `npm test` — `gestaoImportacao.test.ts`, `gestaoCoordenadasPlanilha.test.ts`
-- `npm run build` — frontend
-- `functions/npm run build` — Cloud Functions
-- Verificação Firestore pós-importação (30 protocolos, 290 pontos, coordenadas)
-
----
-
-## 7. Pendências / observações
-
-1. **Dois contratos “Midialand”** no Firestore; dados importados em `FvVpj6naZdMkkUaHPvd7`. Renomear ou consolidar o duplicado `mtikXnO56GIu3whUGQY1` se necessário.
-2. **Reindex em massa** — script compilado em `functions/lib/scripts/reindexAllSolicitacoes.js`; expor callable/UI se ainda não estiver no fluxo do usuário.
-3. Não versionar: `erros-importacao-contratos.xlsx`, `functions/.env.rerond-c747b`, `firebase-service-account.json`.
-
----
-
-## 8. Referência rápida de arquivos novos/alterados (gestão + import)
-
-```
-src/services/gestaoCoordenadasPlanilha.ts
-src/services/gestaoCoordenadasPlanilha.test.ts
-src/services/gestaoImportacaoCore.ts
-scripts/importarPlanilhaGestao.ts
-functions/src/services/documentIndexService.ts
-functions/src/services/solicitacaoDocumentPreprocess.ts
-functions/src/services/reindexSolicitacaoDocumentos.ts
-functions/src/index.ts (preprocessSolicitacaoDocument)
-docs/RELATORIO-IMPLEMENTACAO-2026-12-08.md
-```
-
----
-
-## 9. Git e deploy (08/12/2026)
-
-| Ação | Detalhe |
-|------|---------|
-| Commits | `3d4ece3` (feat gestão/import/índice), `b17f83f` (callables reindex) |
-| Push | `origin/main` — https://github.com/BorderlessPc2/420-rerond |
-| Hosting | https://rerond-c747b.web.app |
-| Functions | Todas atualizadas, incl. `preprocessSolicitacaoDocument` (us-east1) |
-
----
-
-*Gerado para documentação interna Borderless / Rerond — 08/12/2026.*
+*Borderless / Rerond — 08/12/2026. Documento focado em **implementação + justificativa**; detalhes de arquivo e testes permanecem no histórico Git.*

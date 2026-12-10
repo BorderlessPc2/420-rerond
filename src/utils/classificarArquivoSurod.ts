@@ -1,3 +1,4 @@
+import { SUROD_CODIGOS, surodNoNome } from '../config/surodCodigos'
 import {
   documentoDoCodigo,
   type VolumeAnalise,
@@ -51,16 +52,38 @@ export type ClassificacaoArquivo =
   | { status: 'ambiguo'; opcoes: Array<{ codigo: string; nome: string }> }
   | { status: 'desconhecido' }
 
-function codigosNoNome(nome: string): string[] {
-  const hits = REGRAS.filter((regra) => regra.padroes.some((padrao) => padrao.test(nome))).map(
+function volumeDoCodigo(volumes: VolumeAnalise[], codigo: string): VolumeAnalise | null {
+  return volumes.find((volume) => volume.documentosEsperados.some((item) => item.codigo === codigo)) ?? null
+}
+
+function volumePadraoDoCodigo(volumes: VolumeAnalise[], codigo: string): VolumeAnalise | null {
+  const noVolume = volumeDoCodigo(volumes, codigo)
+  if (noVolume) return noVolume
+  const tabela = SUROD_CODIGOS.find((item) => item.codigo === codigo)
+  if (!tabela?.volumePadrao) return null
+  return volumes.find((volume) => volume.id === tabela.volumePadrao) ?? null
+}
+
+function nomeDoCodigo(volumes: VolumeAnalise[], codigo: string): string {
+  return (
+    documentoDoCodigo(volumes, codigo)?.nome ??
+    SUROD_CODIGOS.find((item) => item.codigo === codigo)?.nome ??
+    codigo
+  )
+}
+
+function atalhoPorPalavra(nomeArquivo: string): string[] {
+  const hits = REGRAS.filter((regra) => regra.padroes.some((padrao) => padrao.test(nomeArquivo))).map(
     (regra) => regra.codigo,
   )
   if (hits.includes('PLANTA_SITUACAO')) return hits.filter((codigo) => codigo !== 'PLANTA')
   return hits
 }
 
-function volumeDoCodigo(volumes: VolumeAnalise[], codigo: string): VolumeAnalise | null {
-  return volumes.find((volume) => volume.documentosEsperados.some((item) => item.codigo === codigo)) ?? null
+function codigosNoNome(nomeArquivo: string): string[] {
+  const daTabela = surodNoNome(nomeArquivo).map((item) => item.codigo)
+  if (daTabela.length > 0) return daTabela
+  return atalhoPorPalavra(nomeArquivo)
 }
 
 export function classificarArquivo(
@@ -68,26 +91,30 @@ export function classificarArquivo(
   volumes: VolumeAnalise[],
   volumeId: string,
 ): ClassificacaoArquivo {
-  const hits = codigosNoNome(nomeArquivo).filter((codigo) => volumeDoCodigo(volumes, codigo))
-  if (hits.length === 0) return { status: 'desconhecido' }
-  if (hits.length > 1) {
+  const hits = [...new Set(codigosNoNome(nomeArquivo))]
+  const resolvidos = hits
+    .map((codigo) => {
+      const volume = volumePadraoDoCodigo(volumes, codigo)
+      return volume ? { codigo, volume } : null
+    })
+    .filter((item): item is { codigo: string; volume: VolumeAnalise } => Boolean(item))
+
+  if (resolvidos.length === 0) return { status: 'desconhecido' }
+  if (resolvidos.length > 1) {
     return {
       status: 'ambiguo',
-      opcoes: hits.map((codigo) => ({
-        codigo,
-        nome: documentoDoCodigo(volumes, codigo)?.nome ?? codigo,
+      opcoes: resolvidos.map((item) => ({
+        codigo: item.codigo,
+        nome: nomeDoCodigo(volumes, item.codigo),
       })),
     }
   }
-  const codigo = hits[0]
-  const volume = volumeDoCodigo(volumes, codigo)
-  const documento = documentoDoCodigo(volumes, codigo)
-  if (!volume || !documento) return { status: 'desconhecido' }
+  const { codigo, volume } = resolvidos[0]
   if (volume.id !== volumeId) {
     return {
       status: 'outro_volume',
       codigo,
-      nome: documento.nome,
+      nome: nomeDoCodigo(volumes, codigo),
       volumeId: volume.id,
       volumeNome: volume.nome,
     }
@@ -95,7 +122,7 @@ export function classificarArquivo(
   return {
     status: 'unico',
     codigo,
-    nome: documento.nome,
+    nome: nomeDoCodigo(volumes, codigo),
     tipoDocumento: TIPO_POR_CODIGO[codigo] ?? 'desconhecido',
   }
 }

@@ -44,6 +44,19 @@ function parseTipo(id, raw) {
             : raw.promptOrientacao
                 ? String(raw.promptOrientacao)
                 : undefined,
+        volumes: Array.isArray(raw.volumes)
+            ? raw.volumes
+                .filter((item) => item && typeof item === "object")
+                .map((item) => {
+                const volume = item;
+                return {
+                    id: String(volume.id ?? "").trim(),
+                    nome: volume.nome ? String(volume.nome) : undefined,
+                    ordem: Number(volume.ordem) || undefined,
+                };
+            })
+                .filter((item) => item.id)
+            : undefined,
         ativo: raw.ativo !== false,
     };
 }

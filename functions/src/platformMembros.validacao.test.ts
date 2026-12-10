@@ -10,7 +10,9 @@ import {
   MSG_UID,
   ValidacaoAcessoError,
   gerarSenhaProvisoria,
+  listasEfetivas,
   mensagemErroAuth,
+  MSG_EXCLUIR_PROPRIA,
   validarAtualizacao,
   validarCriacao,
   validarSenhaNova,
@@ -113,5 +115,29 @@ describe("senha e erros de auth", () => {
 
   it("guarda a frase de super administrador", () => {
     expect(MSG_SUPER_ADMIN).toBe("Esta conta permanece como super administrador.");
+  });
+
+  it("guarda a frase de exclusão da própria conta", () => {
+    expect(MSG_EXCLUIR_PROPRIA).toBe("Você não pode excluir a própria conta.");
+  });
+});
+
+describe("listasEfetivas", () => {
+  it("grava os módulos enviados na edição de somente leitura", () => {
+    const listas = listasEfetivas(
+      { role: "leitura", modulos: ["gestao_contratos", "solicitacoes"], gestaoContratoIds: ["pax"] },
+      { modulos: ["dashboard"], gestaoContratoIds: [] },
+    );
+    expect(listas.modulos).toEqual(["gestao_contratos", "solicitacoes"]);
+    expect(listas.gestaoContratoIds).toEqual(["pax"]);
+  });
+
+  it("não usa o payload de módulos quando o papel é administrador", () => {
+    const listas = listasEfetivas(
+      { role: "admin", modulos: ["gestao_contratos"], gestaoContratoIds: ["pax"] },
+      { modulos: ["dashboard"], gestaoContratoIds: ["outro"] },
+    );
+    expect(listas.modulos).toEqual(["dashboard"]);
+    expect(listas.gestaoContratoIds).toEqual(["outro"]);
   });
 });

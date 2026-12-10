@@ -244,6 +244,7 @@ exports.analisarSolicitacao = (0, https_1.onCall)({
     if (!request.auth) {
         throw new https_1.HttpsError("unauthenticated", "Autenticação obrigatória.");
     }
+    await (0, platformMembros_1.assertPodeEscrever)(request);
     const solicitacaoId = String(request.data?.solicitacaoId ?? "").trim();
     if (!solicitacaoId) {
         throw new https_1.HttpsError("invalid-argument", "solicitacaoId é obrigatório.");
@@ -338,6 +339,7 @@ exports.gerenciarFilaAnalise = (0, https_1.onCall)({
     if (!request.auth) {
         throw new https_1.HttpsError("unauthenticated", "Autenticação obrigatória.");
     }
+    await (0, platformMembros_1.assertPodeEscrever)(request);
     const action = String(request.data?.action ?? "").trim();
     const userId = request.auth.uid;
     if (action === "remove") {
@@ -681,6 +683,7 @@ exports.formatarRelatorioComplementos = (0, https_1.onCall)({
     if (!request.auth) {
         throw new https_1.HttpsError("unauthenticated", "Autenticação obrigatória.");
     }
+    await (0, platformMembros_1.assertPodeEscrever)(request);
     const solicitacaoId = String(request.data?.solicitacaoId ?? "").trim();
     if (!solicitacaoId) {
         throw new https_1.HttpsError("invalid-argument", "solicitacaoId é obrigatório.");
@@ -820,6 +823,7 @@ exports.reindexSolicitacaoDocumentos = (0, https_1.onCall)({
     if (!request.auth) {
         throw new https_1.HttpsError("unauthenticated", "Autenticação obrigatória.");
     }
+    await (0, platformMembros_1.assertPodeEscrever)(request);
     const solicitacaoId = request.data?.solicitacaoId;
     if (typeof solicitacaoId !== "string" || !solicitacaoId.trim()) {
         throw new https_1.HttpsError("invalid-argument", "Informe solicitacaoId.");

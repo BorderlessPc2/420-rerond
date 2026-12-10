@@ -57,6 +57,60 @@
 .ficha-analise-aviso { color: #1d6b45; margin: 0; }
 .ficha-analise-preview { display: none; }
 
+.volumes-etapa {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid #d7e4f6;
+  border-radius: 10px;
+}
+
+.volumes-etapa h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.volumes-etapa-bloco {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #e8eef8;
+}
+
+.volumes-etapa-bloco header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.volumes-etapa-bloco ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.volumes-etapa-arquivos {
+  margin: 0;
+  font-size: .85rem;
+  color: #4a6288;
+}
+
+.volumes-etapa-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.volumes-etapa-acoes button {
+  border: 1px solid #1f61d6;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: #fff;
+  color: #1f61d6;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .relatorio-viewer-overlay {
   position: fixed;
   top: 0;

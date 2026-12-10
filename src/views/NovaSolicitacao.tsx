@@ -146,8 +146,11 @@ export default function NovaSolicitacao() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const volumes = useMemo(
-    () => volumesDoTipo(formData.tipoAnaliseId),
-    [formData.tipoAnaliseId],
+    () => volumesDoTipo(
+      formData.tipoAnaliseId,
+      tiposAnalise.find((tipo) => tipo.id === formData.tipoAnaliseId),
+    ),
+    [formData.tipoAnaliseId, tiposAnalise],
   )
 
   const applyPerfilToForm = (perfil: ConcessionariaPerfil) => {
@@ -292,6 +295,27 @@ export default function NovaSolicitacao() {
         nomeConcessionaria: value,
       }))
       return
+    }
+
+    if (name === 'tipoAnaliseId' && files.length > 0) {
+      const atuais = volumesDoTipo(
+        formData.tipoAnaliseId,
+        tiposAnalise.find((tipo) => tipo.id === formData.tipoAnaliseId),
+      )
+      const proximos = volumesDoTipo(
+        value,
+        tiposAnalise.find((tipo) => tipo.id === value),
+      )
+      if (atuais.length > 0 || proximos.length > 0) {
+        if (!window.confirm('Trocar o tipo reconstrói os volumes. Os arquivos já enviados saem da lista para não misturar volumes. Continuar?')) {
+          return
+        }
+        setFiles([])
+        setFileVolumeIds({})
+        setFileDocumentTypes({})
+        setFileDocumentSelectValues({})
+        setFileDocumentLabels({})
+      }
     }
 
     setFormData(prev => {
@@ -716,37 +740,44 @@ export default function NovaSolicitacao() {
                 return (
                   <div key={fileKey} className="file-item">
                     <span className="file-name">{file.name}</span>
-                    <select
-                      className="file-type-select"
-                      value={
-                        fileDocumentSelectValues[fileKey] ??
-                        fileDocumentTypes[fileKey] ??
-                        'desconhecido'
-                      }
-                      onChange={(e) => handleFileDocumentTypeChange(file, e.target.value)}
-                    >
-                      <option value="desconhecido">A IA classifica</option>
-                      {tiposDocumentoOptions.filter((opt) => opt.value !== 'desconhecido').map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.fromPerfil ? `${opt.label} (perfil)` : opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    {fileDocumentTypes[fileKey] === 'outro' &&
-                      !(selectedPerfil?.documentosCustom ?? []).some(
-                        (d) => d.id === fileDocumentSelectValues[fileKey],
-                      ) && (
-                      <input
-                        className="file-type-select"
-                        placeholder="Nome do documento"
-                        value={fileDocumentLabels[fileKey] || ''}
-                        onChange={(e) =>
-                          setFileDocumentLabels((prev) => ({
-                            ...prev,
-                            [fileKey]: e.target.value,
-                          }))
-                        }
-                      />
+                    {!(
+                      fileVolumeIds[fileKey] &&
+                      classificarArquivo(file.name, volumes, fileVolumeIds[fileKey]).status === 'unico'
+                    ) && (
+                      <>
+                        <select
+                          className="file-type-select"
+                          value={
+                            fileDocumentSelectValues[fileKey] ??
+                            fileDocumentTypes[fileKey] ??
+                            'desconhecido'
+                          }
+                          onChange={(e) => handleFileDocumentTypeChange(file, e.target.value)}
+                        >
+                          <option value="desconhecido">A IA classifica</option>
+                          {tiposDocumentoOptions.filter((opt) => opt.value !== 'desconhecido').map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.fromPerfil ? `${opt.label} (perfil)` : opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        {fileDocumentTypes[fileKey] === 'outro' &&
+                          !(selectedPerfil?.documentosCustom ?? []).some(
+                            (d) => d.id === fileDocumentSelectValues[fileKey],
+                          ) && (
+                          <input
+                            className="file-type-select"
+                            placeholder="Nome do documento"
+                            value={fileDocumentLabels[fileKey] || ''}
+                            onChange={(e) =>
+                              setFileDocumentLabels((prev) => ({
+                                ...prev,
+                                [fileKey]: e.target.value,
+                              }))
+                            }
+                          />
+                        )}
+                      </>
                     )}
                     <span className="file-size">
                       {(file.size / (1024 * 1024)).toFixed(2)} MB

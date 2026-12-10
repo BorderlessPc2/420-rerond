@@ -7,6 +7,7 @@ import {
   REQ_POC_CLIENTE,
   REQ_PPU_CLIENTE,
 } from '../config/checklistsCliente'
+import { VOLUMES_PADRAO, type VolumeAnalise } from '../config/volumesAnalise'
 
 export type TipoAnaliseCategoria =
   | 'ocupacao_faixa'
@@ -43,6 +44,7 @@ export type TipoAnalise = {
   promptOrientacao?: string
   /** PIT / obra PER quando o formulário não pergunta de novo. */
   tipoRelatorioPadrao?: 'pit' | 'obra_per' | 'obra_nao_per'
+  volumes?: VolumeAnalise[]
   ativo: boolean
   createdAt?: Date
   updatedAt?: Date
@@ -206,6 +208,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
       'projeto_sinalizacao',
       'art',
     ],
+    volumes: VOLUMES_PADRAO.poc,
     requisitos: REQ_POC,
     promptOrientacao: `${ORIENTACAO_ASSERTIVIDADE}\nISOLAMENTO POC: use somente POC_*. Não use checklist de PPU/PAC/PAN/acesso.`,
     ativo: true,
@@ -266,6 +269,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
       'art',
     ],
     requisitos: REQ_PAC_VIAB,
+    volumes: VOLUMES_PADRAO['pac-viabilidade'],
     promptOrientacao: `${ORIENTACAO_ASSERTIVIDADE}\nFASE VIABILIDADE: use somente PACV_*. Não exija disciplinas exclusivas de executivo.`,
     ativo: true,
   },
@@ -295,6 +299,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
       'projeto_sinalizacao',
       'art',
     ],
+    volumes: VOLUMES_PADRAO['pac-executivo'],
     requisitos: REQ_PAC_EXEC,
     promptOrientacao: `${ORIENTACAO_ASSERTIVIDADE}\nFASE EXECUTIVO: use somente PACE_*. Avalie disciplinas presentes nos anexos; não marque ausente o que não foi enviado.`,
     ativo: true,

@@ -17,7 +17,7 @@ const doc = (codigo: string, nome: string, obrigatorio = true): DocumentoEsperad
   obrigatorio,
 })
 
-const VOLUMES: Record<string, VolumeAnalise[]> = {
+export const VOLUMES_PADRAO: Record<string, VolumeAnalise[]> = {
   'pac-viabilidade': [
     {
       id: 'vol-1',
@@ -108,9 +108,44 @@ const VOLUMES: Record<string, VolumeAnalise[]> = {
   ],
 }
 
-export function volumesDoTipo(tipoAnaliseId: string | null | undefined): VolumeAnalise[] {
+export function parseVolumes(raw: unknown): VolumeAnalise[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((item) => item && typeof item === 'object')
+    .map((item, index) => {
+      const volume = item as Record<string, unknown>
+      const documentos = Array.isArray(volume.documentosEsperados)
+        ? volume.documentosEsperados
+            .filter((doc) => doc && typeof doc === 'object')
+            .map((doc) => {
+              const row = doc as Record<string, unknown>
+              return {
+                codigo: String(row.codigo ?? '').trim(),
+                nome: String(row.nome ?? '').trim(),
+                obrigatorio: row.obrigatorio !== false,
+              }
+            })
+            .filter((doc) => doc.codigo || doc.nome)
+        : []
+      return {
+        id: String(volume.id ?? '').trim(),
+        nome: String(volume.nome ?? '').trim(),
+        ordem: Number(volume.ordem) || index + 1,
+        documentosEsperados: documentos,
+      }
+    })
+    .filter((volume) => volume.id && volume.nome)
+    .sort((a, b) => a.ordem - b.ordem)
+}
+
+export function volumesDoTipo(
+  tipoAnaliseId: string | null | undefined,
+  tipo?: { volumes?: VolumeAnalise[] | null } | null,
+): VolumeAnalise[] {
+  const doTipo = tipo?.volumes?.length ? tipo.volumes : []
+  if (doTipo.length > 0) return [...doTipo].sort((a, b) => a.ordem - b.ordem)
   if (!tipoAnaliseId) return []
-  return VOLUMES[tipoAnaliseId] ?? []
+  return VOLUMES_PADRAO[tipoAnaliseId] ?? []
 }
 
 export function documentoDoCodigo(volumes: VolumeAnalise[], codigo: string): DocumentoEsperado | null {
