@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { X, History } from 'lucide-react'
-import type { ConferenciaInput, DadosExtraidosAnalise, FichaAnalise, SolicitacaoWithFiles, TipoRelatorio } from '../models/Solicitacao'
+import type { AnaliseEtapa, ArquivoMeta, ConferenciaInput, DadosExtraidosAnalise, FichaAnalise, SolicitacaoWithFiles, TipoRelatorio } from '../models/Solicitacao'
+import { volumesDoTipo } from '../config/volumesAnalise'
+import { getFileKey } from '../config/tiposDocumento'
+import { listTiposAnalise } from '../services/tipoAnalise/tipoAnaliseService'
+import { addArquivosSolicitacao } from '../services/solicitacao/solicitacaoService'
+import { classificarArquivo } from '../utils/classificarArquivoSurod'
 import FichaAnalisePanel from './FichaAnalisePanel'
+import VolumesEtapaPanel from './VolumesEtapaPanel'
+import type { TipoAnalise } from '../models/TipoAnalise'
 import {
   getAnaliseVersao,
   listAnaliseVersoesMeta,
@@ -63,7 +70,11 @@ interface RelatorioViewerProps {
   fichaAnalise?: FichaAnalise | null
   faseProjeto?: string | null
   interessado?: string | null
+  tipoAnaliseId?: string | null
+  arquivosMeta?: ArquivoMeta[]
   somenteLeitura?: boolean
+  ocupado?: boolean
+  onAnalisarEtapa?: (etapa: AnaliseEtapa) => void
   onRelatorioAtualizado?: (resultado: SolicitacaoWithFiles) => void
   initialTab?: TabId
 }
@@ -90,7 +101,11 @@ export default function RelatorioViewer({
   fichaAnalise,
   faseProjeto,
   interessado,
+  tipoAnaliseId,
+  arquivosMeta,
   somenteLeitura,
+  ocupado,
+  onAnalisarEtapa,
   onRelatorioAtualizado,
 }: RelatorioViewerProps) {
   const [, setParecerAtual] = useState(parecerTecnico)
@@ -104,6 +119,26 @@ export default function RelatorioViewer({
   const [carregandoVersoes, setCarregandoVersoes] = useState(false)
   const [carregandoVersaoHistorica, setCarregandoVersaoHistorica] = useState(false)
   const overlayDismiss = useOverlayDismiss(onClose)
+  const [tipos, setTipos] = useState<TipoAnalise[]>([])
+  const [arquivosAtuais, setArquivosAtuais] = useState<ArquivoMeta[]>(arquivosMeta ?? [])
+  const [fichaAtual, setFichaAtual] = useState<FichaAnalise | null | undefined>(fichaAnalise)
+
+  useEffect(() => {
+    void listTiposAnalise().then(setTipos).catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
+    setArquivosAtuais(arquivosMeta ?? [])
+  }, [arquivosMeta])
+
+  useEffect(() => {
+    setFichaAtual(fichaAnalise)
+  }, [fichaAnalise])
+
+  const volumes = volumesDoTipo(
+    tipoAnaliseId,
+    tipos.find((tipo) => tipo.id === tipoAnaliseId),
+  )
 
   useEffect(() => {
     setParecerAtual(parecerTecnico)
@@ -308,10 +343,37 @@ export default function RelatorioViewer({
         </div>
 
         <div className="relatorio-viewer-body">
+          {solicitacaoId && volumes.length > 0 && (
+            <VolumesEtapaPanel
+              volumes={volumes}
+              arquivos={arquivosAtuais.map((item) => ({ nome: item.nome, volumeId: item.volumeId }))}
+              ficha={fichaAtual}
+              titulo={titulo}
+              somenteLeitura={somenteLeitura || visualizandoHistorico}
+              ocupado={ocupado}
+              onEnviar={async (volumeId, files) => {
+                const types: Record<string, ArquivoMeta['tipoDocumento']> = {}
+                const volumeIds: Record<string, string> = {}
+                for (const file of files) {
+                  const key = getFileKey(file)
+                  volumeIds[key] = volumeId
+                  const classe = classificarArquivo(file.name, volumes, volumeId)
+                  if (classe.status === 'unico') types[key] = classe.tipoDocumento
+                }
+                const atualizado = await addArquivosSolicitacao(solicitacaoId, files, types, undefined, volumeIds)
+                setArquivosAtuais(atualizado.arquivosMeta ?? [])
+                onRelatorioAtualizado?.(atualizado)
+              }}
+              onAnalisarVolume={(volume) =>
+                onAnalisarEtapa?.({ tipo: 'volume', volumeId: volume.id, volumeNome: volume.nome })
+              }
+              onCompatibilizar={() => onAnalisarEtapa?.({ tipo: 'compatibilizacao' })}
+            />
+          )}
           <FichaAnalisePanel
             solicitacaoId={solicitacaoId}
             titulo={titulo}
-            fichaSalva={visualizandoHistorico ? null : fichaAnalise}
+            fichaSalva={visualizandoHistorico ? null : fichaAtual}
             checklist={checklistAtual}
             somenteLeitura={somenteLeitura || visualizandoHistorico}
             identificacao={{
@@ -328,6 +390,7 @@ export default function RelatorioViewer({
                 dadosExtraidosAtual?.responsavelTecnico ?? solicitacaoInfo?.responsavelTecnico ?? undefined,
             }}
             onSalva={(ficha) => {
+              setFichaAtual(ficha)
               onRelatorioAtualizado?.({
                 id: solicitacaoId,
                 titulo,

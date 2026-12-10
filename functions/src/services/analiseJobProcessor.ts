@@ -1667,6 +1667,9 @@ export async function runAnaliseJob(params: {
         apontamentos: apontamentosDeItens(checklistFinal),
         etapa: parseEtapa(dataAntes.analiseEtapa),
         tipoAnaliseId: typeof dataAntes.tipoAnaliseId === "string" ? dataAntes.tipoAnaliseId : null,
+        volumesEsperados: (tipoAnaliseDoc?.volumes ?? [])
+          .map((volume) => volume.id)
+          .filter(Boolean),
       }),
       analiseEtapa: FieldValue.delete(),
       analiseVersaoAtual: versaoCorrente,

@@ -1,4 +1,6 @@
 import { FieldValue, type DocumentReference } from "firebase-admin/firestore";
+import { idsVolumesDoTipo } from "../config/volumesAnalise";
+import { loadDocumentChunksFromIndex } from "./documentIndexService";
 import { buildTextInput } from "./openaiService";
 import { providerCall } from "./providerCall";
 import { finalizeAnalysisJob } from "./analysisJobFinalizers";
@@ -37,11 +39,6 @@ export type AnaliseEtapa = {
   volumeNome?: string;
 };
 
-const VOLUMES_ESPERADOS: Record<string, string[]> = {
-  "pac-viabilidade": ["vol-1", "vol-2"],
-  "pac-executivo": ["vol-1", "vol-2", "vol-3"],
-  poc: ["vol-1", "vol-2", "vol-3"],
-};
 
 type ChecklistItem = {
   item?: string;
@@ -145,6 +142,7 @@ export function aplicarResultadoNaFicha(params: {
   apontamentos: string;
   etapa: AnaliseEtapa | null;
   tipoAnaliseId?: string | null;
+  volumesEsperados?: string[];
 }): FichaAnalise {
   const base = parseFicha(params.anterior);
   const identificacao = { ...(base?.identificacao ?? {}), ...limparVazios(params.identificacao) };
@@ -163,7 +161,10 @@ export function aplicarResultadoNaFicha(params: {
     apontamentos: params.apontamentos,
   };
   const volumes = [...(base?.volumes ?? []).filter((item) => item.volumeId !== volume.volumeId), volume];
-  const esperados = VOLUMES_ESPERADOS[params.tipoAnaliseId ?? ""] ?? [];
+  const esperados =
+    params.volumesEsperados?.length
+      ? params.volumesEsperados
+      : idsVolumesDoTipo(params.tipoAnaliseId);
   const parcial = esperados.length > 0 && esperados.some((id) => !volumes.some((item) => item.volumeId === id));
   const apontamentos = volumes
     .map((item) => `## ${item.nome}\n${item.apontamentos}`.trim())
@@ -207,14 +208,37 @@ export async function runCompatibilizacao(params: {
   const corpo = volumes.length
     ? volumes.map((volume) => `## ${volume.nome}\n${volume.apontamentos}`).join("\n\n")
     : ficha.apontamentos || "Nenhum volume analisado.";
+  const checklist =
+    typeof params.data.checklistConformidade === "string"
+      ? params.data.checklistConformidade.slice(0, 6000)
+      : "";
+  const urls = Array.isArray(params.data.arquivos)
+    ? params.data.arquivos.map((item) => String(item))
+    : [];
+  const { chunks } = await loadDocumentChunksFromIndex(
+    params.solicitacaoRef.firestore,
+    params.solicitacaoRef.id,
+    urls.map((url) => ({ url })),
+  );
+  const indice = chunks
+    .slice(0, 24)
+    .map((chunk) => {
+      const pagina = chunk.pageStart != null ? ` p.${chunk.pageStart}` : "";
+      return `- ${chunk.documentName}${pagina}: ${chunk.text.slice(0, 420)}`;
+    })
+    .join("\n");
   const prompt = [
     "Compatibilize os volumes já analisados de um projeto de rodovia.",
     "Aponte só inconsistência entre volumes (memorial × projeto, km, fase, código × conteúdo).",
     "Não repita ausência que já está nos apontamentos de um único volume.",
+    "Cite arquivo e página quando o trecho do índice permitir.",
     "Responda em markdown, um apontamento por bloco. Se não houver conflito, responda: Nenhum conflito entre os volumes.",
     "",
+    "## Fichas dos volumes",
     corpo,
-  ].join("\n");
+    checklist ? `## Checklist\n${checklist}` : "",
+    indice ? `## Índice (arquivo e página)\n${indice}` : "",
+  ].filter(Boolean).join("\n");
 
   const resposta = await providerCall({
     jobRef: params.jobRef,

@@ -2,7 +2,11 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import type { FichaAnalise } from '../../models/Solicitacao'
 import { textoFicha } from '../../utils/fichaAnalise'
 
-export async function gerarPdfFicha(ficha: FichaAnalise, titulo: string): Promise<Uint8Array> {
+export async function gerarPdfFicha(
+  ficha: FichaAnalise,
+  titulo: string,
+  extras?: { volumesPendentes?: string[] },
+): Promise<Uint8Array> {
   const pdf = await PDFDocument.create()
   const font = await pdf.embedFont(StandardFonts.Helvetica)
   const fontBold = await pdf.embedFont(StandardFonts.HelveticaBold)
@@ -45,6 +49,11 @@ export async function gerarPdfFicha(ficha: FichaAnalise, titulo: string): Promis
   if (ficha.parcial) {
     escrever('PARCIAL', true, 12)
     y -= 4
+    const pendentes = extras?.volumesPendentes?.filter(Boolean) ?? []
+    if (pendentes.length > 0) {
+      escrever(`Volumes ainda sem análise: ${pendentes.join(', ')}`, false, 11)
+      y -= 4
+    }
   }
   for (const bloco of textoFicha(ficha).split('\n')) {
     if (!bloco.trim()) {

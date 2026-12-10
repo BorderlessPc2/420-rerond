@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.assertPodeEscrever = assertPodeEscrever;
 exports.assertPodeGerirMembros = assertPodeGerirMembros;
 exports.assertPodeLerListaSolicitacoes = assertPodeLerListaSolicitacoes;
 exports.handleAdminPlatformMembro = handleAdminPlatformMembro;
@@ -7,12 +8,22 @@ const auth_1 = require("firebase-admin/auth");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
 const platformMembrosValidacao_1 = require("./platformMembrosValidacao");
+const conviteSenha_1 = require("./services/conviteSenha");
 const COLLECTION = "platformMembros";
 const AUDITORIA = "platformAuditoria";
 const BOOTSTRAP_SUPER_ADMIN_EMAILS = ["borderlessrerond@gmail.com"];
 async function carregarMembro(uid) {
     const snap = await (0, firestore_1.getFirestore)().collection(COLLECTION).doc(uid).get();
     return snap.exists ? snap.data() : null;
+}
+async function assertPodeEscrever(request) {
+    if (!request.auth) {
+        throw new https_1.HttpsError("unauthenticated", "Autenticação obrigatória.");
+    }
+    const membro = await carregarMembro(request.auth.uid);
+    if (membro?.ativo && membro.role === "leitura") {
+        throw new https_1.HttpsError("permission-denied", "Este acesso é somente leitura.");
+    }
 }
 async function assertPodeGerirMembros(request) {
     if (!request.auth) {
@@ -176,15 +187,6 @@ async function historicoUsuario(db, uid, email) {
 function actorRotulo(request, email) {
     const name = String(request.auth?.token.name ?? "").trim();
     return name || email;
-}
-function listasEfetivas(input, existente) {
-    if (input.role === "membro") {
-        return { modulos: input.modulos, gestaoContratoIds: input.gestaoContratoIds };
-    }
-    return {
-        modulos: Array.isArray(existente?.modulos) ? existente.modulos : [],
-        gestaoContratoIds: Array.isArray(existente?.gestaoContratoIds) ? existente.gestaoContratoIds : [],
-    };
 }
 async function gravarPerfilNovo(db, auth, uid, input, criadoPor, criadoAgora) {
     try {
@@ -371,7 +373,7 @@ async function handleAdminPlatformMembro(request) {
                     displayName: input.displayName,
                     password: senha,
                     disabled: !input.ativo,
-                    emailVerified: true,
+                    emailVerified: false,
                 });
             }
             catch (err) {
@@ -384,7 +386,7 @@ async function handleAdminPlatformMembro(request) {
                     email: input.email,
                     password: senha,
                     displayName: input.displayName,
-                    emailVerified: true,
+                    emailVerified: false,
                     disabled: !input.ativo,
                 });
                 uid = criado.uid;
@@ -427,7 +429,14 @@ async function handleAdminPlatformMembro(request) {
         catch (err) {
             console.error("auditoria acesso_criado", err);
         }
-        return { ok: true, uid, senhaProvisoria: senha, created: true };
+        const conviteEnviado = input.ativo ? await (0, conviteSenha_1.enviarConviteDefinirSenha)(input.email) : false;
+        return {
+            ok: true,
+            uid,
+            created: true,
+            conviteEnviado,
+            ...(conviteEnviado ? {} : { senhaProvisoria: senha }),
+        };
     }
     if (action === "update") {
         const payload = request.data?.payload ?? {};
@@ -475,7 +484,6 @@ async function handleAdminPlatformMembro(request) {
             await auth.updateUser(input.uid, {
                 displayName: input.displayName,
                 email: input.email,
-                emailVerified: true,
                 disabled: !input.ativo,
                 ...(input.password ? { password: input.password } : {}),
             });
@@ -486,7 +494,7 @@ async function handleAdminPlatformMembro(request) {
         if (estavaAtivo && !input.ativo) {
             await auth.revokeRefreshTokens(input.uid);
         }
-        const listas = listasEfetivas(input, membroSnap.data());
+        const listas = (0, platformMembrosValidacao_1.listasEfetivas)(input, membroSnap.data());
         await membroRef.set({
             email: input.email,
             displayName: input.displayName,
@@ -529,7 +537,93 @@ async function handleAdminPlatformMembro(request) {
         catch (err) {
             console.error("auditoria acesso_atualizado", err);
         }
-        return { ok: true, uid: input.uid, senhaDefinida: Boolean(input.password) };
+        const conviteEnviado = input.password
+            ? await (0, conviteSenha_1.enviarConviteDefinirSenha)(input.email)
+            : false;
+        return {
+            ok: true,
+            uid: input.uid,
+            senhaDefinida: Boolean(input.password),
+            conviteEnviado,
+        };
+    }
+    if (action === "reenviarConvite") {
+        const uid = String(request.data?.payload?.uid ?? "").trim();
+        if (!uid) {
+            throw new https_1.HttpsError("invalid-argument", platformMembrosValidacao_1.MSG_UID);
+        }
+        let authUser;
+        try {
+            authUser = await auth.getUser(uid);
+        }
+        catch (err) {
+            if (codigoAuth(err) === "auth/user-not-found") {
+                throw new https_1.HttpsError("not-found", platformMembrosValidacao_1.MSG_NAO_ENCONTRADO);
+            }
+            throw httpsDeAuth(err);
+        }
+        const email = (0, platformMembrosValidacao_1.normalizarEmail)(authUser.email ?? "");
+        if (!(0, platformMembrosValidacao_1.emailValido)(email)) {
+            throw new https_1.HttpsError("failed-precondition", platformMembrosValidacao_1.MSG_SALVAR);
+        }
+        const conviteEnviado = await (0, conviteSenha_1.enviarConviteDefinirSenha)(email);
+        return { ok: true, conviteEnviado };
+    }
+    if (action === "excluir") {
+        const uid = String(request.data?.payload?.uid ?? "").trim();
+        if (!uid) {
+            throw new https_1.HttpsError("invalid-argument", platformMembrosValidacao_1.MSG_UID);
+        }
+        if (uid === actor.uid) {
+            throw new https_1.HttpsError("failed-precondition", platformMembrosValidacao_1.MSG_EXCLUIR_PROPRIA);
+        }
+        const membroRef = db.collection(COLLECTION).doc(uid);
+        const membroSnap = await membroRef.get();
+        let authUser = null;
+        try {
+            authUser = await auth.getUser(uid);
+        }
+        catch (err) {
+            if (codigoAuth(err) !== "auth/user-not-found")
+                throw httpsDeAuth(err);
+        }
+        if (!authUser && !membroSnap.exists) {
+            throw new https_1.HttpsError("not-found", platformMembrosValidacao_1.MSG_NAO_ENCONTRADO);
+        }
+        const papelAlvo = String(membroSnap.data()?.role ?? "");
+        if (papelAlvo === "super_admin") {
+            throw new https_1.HttpsError("permission-denied", platformMembrosValidacao_1.MSG_SUPER_ADMIN);
+        }
+        const alvoEmail = (0, platformMembrosValidacao_1.normalizarEmail)(authUser?.email ?? String(membroSnap.data()?.email ?? ""));
+        const alvoNome = String(authUser?.displayName ?? membroSnap.data()?.displayName ?? alvoEmail);
+        if (authUser) {
+            try {
+                await auth.deleteUser(uid);
+            }
+            catch (err) {
+                if (codigoAuth(err) !== "auth/user-not-found")
+                    throw httpsDeAuth(err);
+            }
+        }
+        if (membroSnap.exists) {
+            await membroRef.delete();
+        }
+        try {
+            await registrarAuditoria(db, {
+                tipo: "acesso_excluido",
+                resumo: "Conta excluída",
+                alvoUid: uid,
+                alvoEmail,
+                alvoNome,
+                actorUid: actor.uid,
+                actorEmail: actor.email,
+                actorNome: actorRotulo(request, actor.email),
+            });
+        }
+        catch (err) {
+            console.error("auditoria acesso_excluido", err);
+        }
+        return { ok: true };
     }
     throw new https_1.HttpsError("invalid-argument", "Ação inválida.");
 }

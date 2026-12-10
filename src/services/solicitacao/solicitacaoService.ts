@@ -700,12 +700,13 @@ export const addArquivosSolicitacao = async (
   files: File[],
   fileDocumentTypes?: Record<string, TipoDocumentoAnexo>,
   fileDocumentLabels?: Record<string, string>,
+  fileVolumeIds?: Record<string, string>,
 ): Promise<SolicitacaoWithFiles> => {
   const atual = await getSolicitacaoById(id)
   if (!atual) throw new Error('Solicitação não encontrada')
   if (files.length === 0) return atual
 
-  const { urls, metas } = await uploadSolicitacaoFiles(id, files, fileDocumentTypes)
+  const { urls, metas } = await uploadSolicitacaoFiles(id, files, fileDocumentTypes, fileVolumeIds)
   const metasComLabel = metas.map((meta) => {
     const key = Object.keys(fileDocumentLabels ?? {}).find((k) =>
       k.startsWith(meta.nome),

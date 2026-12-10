@@ -18,6 +18,12 @@ describe('classificarArquivo', () => {
     if (classe.status === 'unico') expect(classe.codigo).toBe('MEMORIAL')
   })
 
+  it('casa o código da tabela SUROD no token do nome', () => {
+    const classe = classificarArquivo('REQ-acesso-viabilidade.pdf', volumes, 'vol-1')
+    expect(classe.status).toBe('unico')
+    if (classe.status === 'unico') expect(classe.codigo).toBe('REQUERIMENTO')
+  })
+
   it('pede escolha quando o nome não tem código', () => {
     expect(classificarArquivo('documento-final.pdf', volumes, 'vol-1').status).toBe('desconhecido')
   })

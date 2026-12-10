@@ -11,6 +11,7 @@ import {
   MSG_CADASTRO_INCOMPLETO,
   MSG_CONTA_SEM_PERFIL,
   MSG_EMAIL_EM_USO,
+  MSG_EXCLUIR_PROPRIA,
   MSG_NAO_ENCONTRADO,
   MSG_SALVAR,
   MSG_SUPER_ADMIN,
@@ -20,12 +21,14 @@ import {
   type AcessoNormalizado,
   emailValido,
   gerarSenhaProvisoria,
+  listasEfetivas,
   mensagemErroAuth,
   normalizarEmail,
   validarAtualizacao,
   validarCriacao,
   validarSenhaNova,
 } from "./platformMembrosValidacao";
+import { enviarConviteDefinirSenha } from "./services/conviteSenha";
 
 const COLLECTION = "platformMembros";
 const AUDITORIA = "platformAuditoria";
@@ -231,19 +234,6 @@ function actorRotulo(request: CallableRequest, email: string): string {
   return name || email;
 }
 
-function listasEfetivas(
-  input: AcessoNormalizado,
-  existente: DocumentData | undefined,
-): { modulos: string[]; gestaoContratoIds: string[] } {
-  if (input.role === "membro") {
-    return { modulos: input.modulos, gestaoContratoIds: input.gestaoContratoIds };
-  }
-  return {
-    modulos: Array.isArray(existente?.modulos) ? existente.modulos : [],
-    gestaoContratoIds: Array.isArray(existente?.gestaoContratoIds) ? existente.gestaoContratoIds : [],
-  };
-}
-
 async function gravarPerfilNovo(
   db: Firestore,
   auth: Auth,
@@ -439,7 +429,7 @@ export async function handleAdminPlatformMembro(
           displayName: input.displayName,
           password: senha,
           disabled: !input.ativo,
-          emailVerified: true,
+          emailVerified: false,
         });
       } catch (err) {
         throw httpsDeAuth(err);
@@ -450,7 +440,7 @@ export async function handleAdminPlatformMembro(
           email: input.email,
           password: senha,
           displayName: input.displayName,
-          emailVerified: true,
+          emailVerified: false,
           disabled: !input.ativo,
         });
         uid = criado.uid;
@@ -491,7 +481,14 @@ export async function handleAdminPlatformMembro(
     } catch (err) {
       console.error("auditoria acesso_criado", err);
     }
-    return { ok: true as const, uid, senhaProvisoria: senha, created: true as const };
+    const conviteEnviado = input.ativo ? await enviarConviteDefinirSenha(input.email) : false;
+    return {
+      ok: true as const,
+      uid,
+      created: true as const,
+      conviteEnviado,
+      ...(conviteEnviado ? {} : { senhaProvisoria: senha }),
+    };
   }
 
   if (action === "update") {
@@ -541,7 +538,6 @@ export async function handleAdminPlatformMembro(
       await auth.updateUser(input.uid, {
         displayName: input.displayName,
         email: input.email,
-        emailVerified: true,
         disabled: !input.ativo,
         ...(input.password ? { password: input.password } : {}),
       });
@@ -594,7 +590,89 @@ export async function handleAdminPlatformMembro(
     } catch (err) {
       console.error("auditoria acesso_atualizado", err);
     }
-    return { ok: true as const, uid: input.uid, senhaDefinida: Boolean(input.password) };
+    const conviteEnviado = input.password
+      ? await enviarConviteDefinirSenha(input.email)
+      : false;
+    return {
+      ok: true as const,
+      uid: input.uid,
+      senhaDefinida: Boolean(input.password),
+      conviteEnviado,
+    };
+  }
+
+  if (action === "reenviarConvite") {
+    const uid = String(request.data?.payload?.uid ?? "").trim();
+    if (!uid) {
+      throw new HttpsError("invalid-argument", MSG_UID);
+    }
+    let authUser: UserRecord;
+    try {
+      authUser = await auth.getUser(uid);
+    } catch (err) {
+      if (codigoAuth(err) === "auth/user-not-found") {
+        throw new HttpsError("not-found", MSG_NAO_ENCONTRADO);
+      }
+      throw httpsDeAuth(err);
+    }
+    const email = normalizarEmail(authUser.email ?? "");
+    if (!emailValido(email)) {
+      throw new HttpsError("failed-precondition", MSG_SALVAR);
+    }
+    const conviteEnviado = await enviarConviteDefinirSenha(email);
+    return { ok: true as const, conviteEnviado };
+  }
+
+  if (action === "excluir") {
+    const uid = String(request.data?.payload?.uid ?? "").trim();
+    if (!uid) {
+      throw new HttpsError("invalid-argument", MSG_UID);
+    }
+    if (uid === actor.uid) {
+      throw new HttpsError("failed-precondition", MSG_EXCLUIR_PROPRIA);
+    }
+    const membroRef = db.collection(COLLECTION).doc(uid);
+    const membroSnap = await membroRef.get();
+    let authUser: UserRecord | null = null;
+    try {
+      authUser = await auth.getUser(uid);
+    } catch (err) {
+      if (codigoAuth(err) !== "auth/user-not-found") throw httpsDeAuth(err);
+    }
+    if (!authUser && !membroSnap.exists) {
+      throw new HttpsError("not-found", MSG_NAO_ENCONTRADO);
+    }
+    const papelAlvo = String(membroSnap.data()?.role ?? "");
+    if (papelAlvo === "super_admin") {
+      throw new HttpsError("permission-denied", MSG_SUPER_ADMIN);
+    }
+    const alvoEmail = normalizarEmail(authUser?.email ?? String(membroSnap.data()?.email ?? ""));
+    const alvoNome = String(authUser?.displayName ?? membroSnap.data()?.displayName ?? alvoEmail);
+    if (authUser) {
+      try {
+        await auth.deleteUser(uid);
+      } catch (err) {
+        if (codigoAuth(err) !== "auth/user-not-found") throw httpsDeAuth(err);
+      }
+    }
+    if (membroSnap.exists) {
+      await membroRef.delete();
+    }
+    try {
+      await registrarAuditoria(db, {
+        tipo: "acesso_excluido",
+        resumo: "Conta excluída",
+        alvoUid: uid,
+        alvoEmail,
+        alvoNome,
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        actorNome: actorRotulo(request, actor.email),
+      });
+    } catch (err) {
+      console.error("auditoria acesso_excluido", err);
+    }
+    return { ok: true as const };
   }
 
   throw new HttpsError("invalid-argument", "Ação inválida.");

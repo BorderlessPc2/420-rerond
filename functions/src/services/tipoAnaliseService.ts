@@ -19,6 +19,7 @@ export type TipoAnaliseFirestore = {
   documentosSugeridos: string[];
   requisitos: RequisitoTipoAnalise[];
   promptOrientacao?: string;
+  volumes?: Array<{ id: string; nome?: string; ordem?: number }>;
   ativo: boolean;
 };
 
@@ -69,6 +70,19 @@ function parseTipo(
       : raw.promptOrientacao
         ? String(raw.promptOrientacao)
         : undefined,
+    volumes: Array.isArray(raw.volumes)
+      ? raw.volumes
+          .filter((item) => item && typeof item === "object")
+          .map((item) => {
+            const volume = item as { id?: unknown; nome?: unknown; ordem?: unknown };
+            return {
+              id: String(volume.id ?? "").trim(),
+              nome: volume.nome ? String(volume.nome) : undefined,
+              ordem: Number(volume.ordem) || undefined,
+            };
+          })
+          .filter((item) => item.id)
+      : undefined,
     ativo: raw.ativo !== false,
   };
 }

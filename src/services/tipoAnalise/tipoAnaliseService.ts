@@ -11,6 +11,7 @@ import {
   type Timestamp,
 } from 'firebase/firestore'
 import { db } from '../../lib/firebase'
+import { parseVolumes } from '../../config/volumesAnalise'
 import {
   TIPOS_ANALISE_SEED,
   type TipoAnalise,
@@ -21,7 +22,7 @@ const COLLECTION =
   import.meta.env.VITE_FIRESTORE_TIPOS_ANALISE_COLLECTION?.trim() || 'tiposAnalise'
 
 const MOCK_KEY = 'rerond-tipos-analise-mock-v4'
-const SEED_SYNC_KEY = 'rerond-tipos-seed-sync-v2'
+const SEED_SYNC_KEY = 'rerond-tipos-seed-sync-v3'
 
 let mockMode = false
 
@@ -68,6 +69,7 @@ const enrichFromSeed = (tipo: TipoAnalise): TipoAnalise => {
     finalidade: seed.finalidade || tipo.finalidade,
     categoria: seed.categoria || tipo.categoria,
     tipoRelatorioPadrao: seed.tipoRelatorioPadrao ?? tipo.tipoRelatorioPadrao,
+    volumes: tipo.volumes?.length ? tipo.volumes : seed.volumes,
   }
 }
 
@@ -87,6 +89,7 @@ const parseTipo = (id: string, raw: Record<string, unknown>): TipoAnalise =>
       ? (raw.requisitos as TipoAnalise['requisitos'])
       : [],
     promptOrientacao: raw.promptOrientacao ? String(raw.promptOrientacao) : undefined,
+    volumes: parseVolumes(raw.volumes),
     ativo: raw.ativo !== false,
     createdAt: toDate(raw.createdAt),
     updatedAt: toDate(raw.updatedAt),
@@ -194,6 +197,7 @@ export async function saveTipoAnalise(draft: TipoAnaliseDraft): Promise<TipoAnal
     documentosSugeridos: draft.documentosSugeridos ?? [],
     requisitos: draft.requisitos ?? [],
     promptOrientacao: draft.promptOrientacao?.trim() || null,
+    volumes: draft.volumes ?? [],
     ativo: draft.ativo !== false,
     updatedAt: new Date().toISOString(),
   }
@@ -206,6 +210,7 @@ export async function saveTipoAnalise(draft: TipoAnaliseDraft): Promise<TipoAnal
       ...payload,
       finalidade: payload.finalidade || undefined,
       promptOrientacao: payload.promptOrientacao || undefined,
+      volumes: payload.volumes,
       createdAt: existing >= 0 ? items[existing].createdAt : new Date(),
       updatedAt: new Date(),
     }

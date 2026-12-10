@@ -14,6 +14,7 @@ export const MSG_PERFIL = "Perfil inválido.";
 export const MSG_SALVAR = "Não foi possível salvar o acesso.";
 export const MSG_CADASTRO_INCOMPLETO = "Não foi possível concluir o cadastro. A conta não foi criada.";
 export const MSG_CONTA_SEM_PERFIL = "A conta ficou sem perfil. Tente criar de novo com o mesmo e-mail.";
+export const MSG_EXCLUIR_PROPRIA = "Você não pode excluir a própria conta.";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -109,8 +110,23 @@ function listas(input: AcessoInformado): { modulos: string[]; gestaoContratoIds:
   return { modulos, gestaoContratoIds };
 }
 
-function papelComEscopo(role: PapelAcesso): boolean {
+export function papelComEscopo(role: PapelAcesso): boolean {
   return role === "membro" || role === "leitura";
+}
+
+export function listasEfetivas(
+  input: Pick<AcessoNormalizado, "role" | "modulos" | "gestaoContratoIds">,
+  existente?: { modulos?: unknown; gestaoContratoIds?: unknown } | null,
+): { modulos: string[]; gestaoContratoIds: string[] } {
+  if (papelComEscopo(input.role)) {
+    return { modulos: input.modulos, gestaoContratoIds: input.gestaoContratoIds };
+  }
+  return {
+    modulos: Array.isArray(existente?.modulos) ? existente.modulos.map(String) : [],
+    gestaoContratoIds: Array.isArray(existente?.gestaoContratoIds)
+      ? existente.gestaoContratoIds.map(String)
+      : [],
+  };
 }
 
 function exigirEscopoMembro(acesso: AcessoNormalizado) {

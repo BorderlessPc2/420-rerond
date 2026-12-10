@@ -17,7 +17,9 @@ import {
   bootstrapPlatformSuperAdminSelf,
   checarEmailPlataforma,
   criarPlatformMembro,
+  excluirPlatformMembro,
   listarPlatformMembros,
+  reenviarConvitePlatformMembro,
   type PlatformMembroListItem,
 } from '../services/platformMembroClient'
 import {
@@ -47,7 +49,13 @@ const formVazio = (): FormAcesso => ({
   password: '',
 })
 
-type PassoSenha = { senha: string; origem: 'criar' | 'editar' }
+type PassoPos =
+  | { tipo: 'convite' }
+  | { tipo: 'senha'; senha: string; origem: 'criar' | 'editar' }
+
+type ConfirmacaoLista =
+  | { tipo: 'excluir'; membro: PlatformMembroListItem }
+  | { tipo: 'reenviar'; membro: PlatformMembroListItem }
 
 export default function AdminAcessos() {
   const { user } = useAuth()
@@ -67,9 +75,10 @@ export default function AdminAcessos() {
   const [editandoUid, setEditandoUid] = useState<string | null>(null)
   const [formAberto, setFormAberto] = useState(false)
   const [confirmandoDescarte, setConfirmandoDescarte] = useState(false)
-  const [passoSenha, setPassoSenha] = useState<PassoSenha | null>(null)
+  const [passoPos, setPassoPos] = useState<PassoPos | null>(null)
   const [copiado, setCopiado] = useState(false)
   const [mostrarSenha, setMostrarSenha] = useState(false)
+  const [confirmacaoLista, setConfirmacaoLista] = useState<ConfirmacaoLista | null>(null)
   const senhaCopiavel = useRef<HTMLInputElement>(null)
 
   const podeGerir = useMemo(
@@ -139,7 +148,7 @@ export default function AdminAcessos() {
     setEditandoUid(null)
     setFormAberto(false)
     setConfirmandoDescarte(false)
-    setPassoSenha(null)
+    setPassoPos(null)
     setErros({})
     setEmailEmUso(false)
     setMostrarSenha(false)
@@ -147,15 +156,15 @@ export default function AdminAcessos() {
     setError('')
   }
 
-  const concluirSenha = async () => {
-    const origem = passoSenha?.origem
-    setPassoSenha(null)
+  const concluirPasso = async () => {
+    const aviso = editandoUid ? 'Acesso atualizado.' : 'Conta criada.'
+    setPassoPos(null)
     setCopiado(false)
     setForm(formVazio())
     setFormOriginal(formVazio())
     setEditandoUid(null)
     setFormAberto(false)
-    setNotice(origem === 'criar' ? 'Conta criada.' : 'Acesso atualizado.')
+    setNotice(aviso)
     try {
       await reload()
     } catch (err) {
@@ -164,8 +173,8 @@ export default function AdminAcessos() {
   }
 
   const pedirFechar = () => {
-    if (passoSenha) {
-      void concluirSenha()
+    if (passoPos) {
+      void concluirPasso()
       return
     }
     if (rascunhoAlterado(form, formOriginal)) {
@@ -184,7 +193,7 @@ export default function AdminAcessos() {
     setEmailEmUso(false)
     setError('')
     setConfirmandoDescarte(false)
-    setPassoSenha(null)
+    setPassoPos(null)
     setMostrarSenha(false)
     setFormAberto(true)
   }
@@ -206,7 +215,7 @@ export default function AdminAcessos() {
     setEmailEmUso(false)
     setError('')
     setConfirmandoDescarte(false)
-    setPassoSenha(null)
+    setPassoPos(null)
     setMostrarSenha(false)
     setFormAberto(true)
   }
@@ -263,9 +272,13 @@ export default function AdminAcessos() {
     try {
       if (editandoUid) {
         const result = await atualizarPlatformMembro({ ...payload, uid: editandoUid })
-        if (result.senhaDefinida && payload.password) {
-          setPassoSenha({ senha: payload.password, origem: 'editar' })
+        if (result.senhaDefinida && result.conviteEnviado) {
+          setPassoPos({ tipo: 'convite' })
           setCopiado(false)
+        } else if (result.senhaDefinida) {
+          fecharFormulario()
+          setNotice('O e-mail não saiu. Tente Reenviar convite.')
+          await reload()
         } else {
           fecharFormulario()
           setNotice('Acesso atualizado.')
@@ -273,7 +286,11 @@ export default function AdminAcessos() {
         }
       } else {
         const result = await criarPlatformMembro(payload)
-        setPassoSenha({ senha: result.senhaProvisoria, origem: 'criar' })
+        if (result.conviteEnviado) {
+          setPassoPos({ tipo: 'convite' })
+        } else {
+          setPassoPos({ tipo: 'senha', senha: result.senhaProvisoria, origem: 'criar' })
+        }
         setCopiado(false)
       }
     } catch (err) {
@@ -284,14 +301,35 @@ export default function AdminAcessos() {
   }
 
   const copiarSenha = async () => {
-    if (!passoSenha) return
+    if (passoPos?.tipo !== 'senha') return
     try {
-      await navigator.clipboard.writeText(passoSenha.senha)
+      await navigator.clipboard.writeText(passoPos.senha)
       setCopiado(true)
       window.setTimeout(() => setCopiado(false), 2000)
     } catch {
       senhaCopiavel.current?.focus()
       senhaCopiavel.current?.select()
+    }
+  }
+
+  const confirmarLista = async () => {
+    if (!confirmacaoLista) return
+    setSaving(true)
+    setError('')
+    try {
+      if (confirmacaoLista.tipo === 'excluir') {
+        await excluirPlatformMembro(confirmacaoLista.membro.uid)
+        setNotice('Conta excluída.')
+      } else {
+        const enviado = await reenviarConvitePlatformMembro(confirmacaoLista.membro.uid)
+        setNotice(enviado ? 'Convite reenviado.' : 'O e-mail não saiu. Tente de novo em instantes.')
+      }
+      setConfirmacaoLista(null)
+      await reload()
+    } catch (err) {
+      setError(mensagemErroAcesso(err))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -311,19 +349,21 @@ export default function AdminAcessos() {
 
   const tituloModal = confirmandoDescarte
     ? 'Descartar alterações?'
-    : passoSenha
-      ? (passoSenha.origem === 'criar' ? 'Conta criada' : 'Senha redefinida')
-      : (editandoUid ? 'Editar acesso' : 'Nova conta')
+    : passoPos?.tipo === 'convite'
+      ? 'Convite enviado'
+      : passoPos?.tipo === 'senha'
+        ? (passoPos.origem === 'criar' ? 'Conta criada' : 'Senha redefinida')
+        : (editandoUid ? 'Editar acesso' : 'Nova conta')
 
   const descricaoModal = confirmandoDescarte
     ? 'As informações preenchidas serão perdidas.'
-    : passoSenha
-      ? (passoSenha.origem === 'criar'
-        ? 'Copie a senha provisória. Ela só aparece agora. No primeiro acesso a pessoa define uma nova.'
-        : 'Copie a senha provisória. Ela só aparece agora. No próximo acesso a pessoa define uma nova.')
-      : (editandoUid
-        ? 'Configure os dados, módulos e contratos visíveis para este perfil.'
-        : 'Preencha os dados e defina os acessos da nova conta.')
+    : passoPos?.tipo === 'convite'
+      ? 'A pessoa recebe um e-mail para definir a senha e entrar em base-infra.web.app.'
+      : passoPos?.tipo === 'senha'
+        ? 'O e-mail não saiu. Copie a senha provisória.'
+        : (editandoUid
+          ? 'Configure os dados, módulos e contratos visíveis para este perfil.'
+          : 'Preencha os dados e defina os acessos da nova conta.')
 
   return (
     <div className="admin-acessos">
@@ -365,7 +405,15 @@ export default function AdminAcessos() {
               Descartar
             </button>
           </div>
-        ) : passoSenha ? (
+        ) : passoPos?.tipo === 'convite' ? (
+          <div className="admin-acessos-senha-final">
+            <div className="admin-acessos-form-actions">
+              <button type="button" className="admin-acessos-concluir" onClick={() => void concluirPasso()}>
+                Concluir
+              </button>
+            </div>
+          </div>
+        ) : passoPos?.tipo === 'senha' ? (
           <div className="admin-acessos-senha-final">
             <label htmlFor="admin-senha-provisoria">
               Senha provisória
@@ -373,14 +421,14 @@ export default function AdminAcessos() {
                 id="admin-senha-provisoria"
                 ref={senhaCopiavel}
                 readOnly
-                value={passoSenha.senha}
+                value={passoPos.senha}
               />
             </label>
             <div className="admin-acessos-form-actions">
               <button type="button" className="admin-acessos-cancelar" onClick={() => void copiarSenha()}>
                 {copiado ? 'Copiado' : 'Copiar'}
               </button>
-              <button type="button" className="admin-acessos-concluir" onClick={() => void concluirSenha()}>
+              <button type="button" className="admin-acessos-concluir" onClick={() => void concluirPasso()}>
                 Concluir
               </button>
             </div>
@@ -439,8 +487,8 @@ export default function AdminAcessos() {
                 Senha provisória
                 <span className="admin-acessos-hint-inline">
                   {editandoUid
-                    ? 'Em branco, a senha atual permanece. Se preencher, a pessoa terá de definir outra no próximo acesso.'
-                    : 'Opcional. Em branco, o sistema gera uma senha provisória de pelo menos 8 caracteres.'}
+                    ? 'Em branco, a senha atual permanece. Se preencher, a pessoa recebe e-mail para definir uma nova.'
+                    : 'A pessoa recebe e-mail para definir a senha. Este campo é opcional e só vale se o e-mail falhar.'}
                 </span>
                 <span className="admin-acessos-senha-linha">
                   <input
@@ -575,9 +623,29 @@ export default function AdminAcessos() {
                       : 'Acesso ampliado'}
                   </span>
                 </button>
-                <button type="button" className="admin-acessos-edit" onClick={() => abrirEdicao(m)}>
-                  Editar
-                </button>
+                <div className="admin-acessos-lista-acoes">
+                  <button type="button" className="admin-acessos-edit" onClick={() => abrirEdicao(m)}>
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-acessos-edit"
+                    onClick={() => setConfirmacaoLista({ tipo: 'reenviar', membro: m })}
+                    disabled={saving}
+                  >
+                    Reenviar convite
+                  </button>
+                  {user?.uid !== m.uid && m.role !== 'super_admin' ? (
+                    <button
+                      type="button"
+                      className="admin-acessos-edit"
+                      onClick={() => setConfirmacaoLista({ tipo: 'excluir', membro: m })}
+                      disabled={saving}
+                    >
+                      Excluir
+                    </button>
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>
@@ -585,6 +653,47 @@ export default function AdminAcessos() {
       </section>
 
       <AdminMembroPerfilModal uid={perfilUid} onClose={() => setPerfilUid(null)} />
+
+      <ModalGestao
+        open={Boolean(confirmacaoLista)}
+        title={confirmacaoLista?.tipo === 'excluir' ? 'Excluir conta?' : 'Reenviar convite?'}
+        description={
+          confirmacaoLista?.tipo === 'excluir'
+            ? 'A conta some do Auth e desta lista. O mesmo e-mail pode ser convidado de novo.'
+            : 'A pessoa recebe outro e-mail para definir a senha e entrar em base-infra.web.app.'
+        }
+        labelledBy="admin-confirmacao-lista-title"
+        describedBy="admin-confirmacao-lista-desc"
+        eyebrow="Acessos da plataforma"
+        onClose={() => !saving && setConfirmacaoLista(null)}
+      >
+        {confirmacaoLista ? (
+          <div className="admin-acessos-descarte">
+            <p className="admin-acessos-confirmacao-alvo">
+              <strong>{confirmacaoLista.membro.displayName}</strong>
+              <span>{confirmacaoLista.membro.email}</span>
+            </p>
+            <button
+              type="button"
+              className="admin-acessos-cancelar"
+              onClick={() => setConfirmacaoLista(null)}
+              disabled={saving}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className={confirmacaoLista.tipo === 'excluir' ? 'admin-acessos-descartar' : 'admin-acessos-concluir'}
+              onClick={() => void confirmarLista()}
+              disabled={saving}
+            >
+              {saving
+                ? (confirmacaoLista.tipo === 'excluir' ? 'Excluindo…' : 'Enviando…')
+                : (confirmacaoLista.tipo === 'excluir' ? 'Excluir conta' : 'Reenviar convite')}
+            </button>
+          </div>
+        ) : null}
+      </ModalGestao>
     </div>
   )
 }

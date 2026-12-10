@@ -12,6 +12,7 @@ import type { ConcessionariaPerfil } from '../models/ConcessionariaPerfil'
 import {
   addArquivosSolicitacao,
   getSolicitacaoById,
+  iniciarAnaliseSolicitacao,
   reclassifyArquivoSolicitacao,
   removeArquivoSolicitacao,
   replaceArquivoSolicitacao,
@@ -22,6 +23,9 @@ import { getConcessionariaPerfilById } from '../services/concessionaria/concessi
 import { listOrganizacoes } from '../services/organizacao/organizacaoService'
 import type { Organizacao } from '../models/Organizacao'
 import { listTiposAnalise } from '../services/tipoAnalise/tipoAnaliseService'
+import { volumesDoTipo } from '../config/volumesAnalise'
+import { classificarArquivo } from '../utils/classificarArquivoSurod'
+import VolumesEtapaPanel from '../components/VolumesEtapaPanel'
 import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import { podeEscrever } from '../config/platformAcesso'
@@ -62,8 +66,10 @@ export default function EditarSolicitacao() {
       nome: string
       tipoDocumento: TipoDocumentoAnexo
       tipoDocumentoLabel?: string
+      volumeId?: string
     }>
   >([])
+  const [ficha, setFicha] = useState<import('../models/Solicitacao').FichaAnalise | null>(null)
   const [historico, setHistorico] = useState<
     Array<{ em: string; por?: string | null; resumo: string }>
   >([])
@@ -77,6 +83,10 @@ export default function EditarSolicitacao() {
   const tiposDocumentoOptions = useMemo(
     () => buildTiposDocumentoOptions(perfil?.documentosCustom),
     [perfil],
+  )
+  const volumes = useMemo(
+    () => volumesDoTipo(tipoAnaliseId, tiposAnalise.find((tipo) => tipo.id === tipoAnaliseId)),
+    [tipoAnaliseId, tiposAnalise],
   )
 
   useEffect(() => {
@@ -111,6 +121,7 @@ export default function EditarSolicitacao() {
         setConcessionariaIdInicial(sol.concessionariaId || '')
         setObservacoes(sol.memorial || '')
         setArquivosMeta(sol.arquivosMeta ?? [])
+        setFicha(sol.fichaAnalise ?? null)
         setHistorico(sol.historicoEdicoes ?? [])
         if (sol.concessionariaId) {
           const p = await getConcessionariaPerfilById(sol.concessionariaId)
@@ -446,6 +457,56 @@ export default function EditarSolicitacao() {
             {saving ? 'Salvando...' : 'Salvar dados'}
           </button>
         </div>
+
+        {volumes.length > 0 && id && (
+          <div className="form-section">
+            <VolumesEtapaPanel
+              volumes={volumes}
+              arquivos={arquivosMeta.map((item) => ({ nome: item.nome, volumeId: item.volumeId }))}
+              ficha={ficha}
+              titulo={titulo}
+              ocupado={saving}
+              onEnviar={async (volumeId, files) => {
+                const types: Record<string, TipoDocumentoAnexo> = {}
+                const volumeIds: Record<string, string> = {}
+                for (const file of files) {
+                  const key = getFileKey(file)
+                  volumeIds[key] = volumeId
+                  const classe = classificarArquivo(file.name, volumes, volumeId)
+                  if (classe.status === 'unico') types[key] = classe.tipoDocumento
+                }
+                const updated = await addArquivosSolicitacao(id, files, types, undefined, volumeIds)
+                setArquivosMeta(updated.arquivosMeta ?? [])
+                setHistorico(updated.historicoEdicoes ?? [])
+                setSuccess('Arquivos do volume adicionados.')
+              }}
+              onAnalisarVolume={async (volume) => {
+                setSaving(true)
+                try {
+                  await iniciarAnaliseSolicitacao(id, undefined, undefined, undefined, undefined, {
+                    tipo: 'volume',
+                    volumeId: volume.id,
+                    volumeNome: volume.nome,
+                  })
+                  setSuccess(`Análise de ${volume.nome} enfileirada.`)
+                } finally {
+                  setSaving(false)
+                }
+              }}
+              onCompatibilizar={async () => {
+                setSaving(true)
+                try {
+                  await iniciarAnaliseSolicitacao(id, undefined, undefined, undefined, undefined, {
+                    tipo: 'compatibilizacao',
+                  })
+                  setSuccess('Compatibilização enfileirada.')
+                } finally {
+                  setSaving(false)
+                }
+              }}
+            />
+          </div>
+        )}
 
         <div className="form-section">
           <h2 className="section-title">Arquivos</h2>

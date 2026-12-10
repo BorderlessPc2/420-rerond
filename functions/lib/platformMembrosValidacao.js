@@ -1,10 +1,12 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ValidacaoAcessoError = exports.MODULOS_VALIDOS = exports.MSG_CONTA_SEM_PERFIL = exports.MSG_CADASTRO_INCOMPLETO = exports.MSG_SALVAR = exports.MSG_PERFIL = exports.MSG_SUPER_ADMIN = exports.MSG_NAO_ENCONTRADO = exports.MSG_UID = exports.MSG_CONTRATO = exports.MSG_MODULO = exports.MSG_SENHA = exports.MSG_NOME_LONGO = exports.MSG_NOME = exports.MSG_EMAIL_EM_USO = exports.MSG_EMAIL_INVALIDO = void 0;
+exports.ValidacaoAcessoError = exports.MODULOS_VALIDOS = exports.MSG_EXCLUIR_PROPRIA = exports.MSG_CONTA_SEM_PERFIL = exports.MSG_CADASTRO_INCOMPLETO = exports.MSG_SALVAR = exports.MSG_PERFIL = exports.MSG_SUPER_ADMIN = exports.MSG_NAO_ENCONTRADO = exports.MSG_UID = exports.MSG_CONTRATO = exports.MSG_MODULO = exports.MSG_SENHA = exports.MSG_NOME_LONGO = exports.MSG_NOME = exports.MSG_EMAIL_EM_USO = exports.MSG_EMAIL_INVALIDO = void 0;
 exports.normalizarEmail = normalizarEmail;
 exports.emailValido = emailValido;
 exports.gerarSenhaProvisoria = gerarSenhaProvisoria;
 exports.mensagemErroAuth = mensagemErroAuth;
+exports.papelComEscopo = papelComEscopo;
+exports.listasEfetivas = listasEfetivas;
 exports.validarCriacao = validarCriacao;
 exports.validarAtualizacao = validarAtualizacao;
 exports.validarSenhaNova = validarSenhaNova;
@@ -23,6 +25,7 @@ exports.MSG_PERFIL = "Perfil inválido.";
 exports.MSG_SALVAR = "Não foi possível salvar o acesso.";
 exports.MSG_CADASTRO_INCOMPLETO = "Não foi possível concluir o cadastro. A conta não foi criada.";
 exports.MSG_CONTA_SEM_PERFIL = "A conta ficou sem perfil. Tente criar de novo com o mesmo e-mail.";
+exports.MSG_EXCLUIR_PROPRIA = "Você não pode excluir a própria conta.";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 exports.MODULOS_VALIDOS = [
     "dashboard",
@@ -86,6 +89,20 @@ function listas(input) {
         : [];
     return { modulos, gestaoContratoIds };
 }
+function papelComEscopo(role) {
+    return role === "membro" || role === "leitura";
+}
+function listasEfetivas(input, existente) {
+    if (papelComEscopo(input.role)) {
+        return { modulos: input.modulos, gestaoContratoIds: input.gestaoContratoIds };
+    }
+    return {
+        modulos: Array.isArray(existente?.modulos) ? existente.modulos.map(String) : [],
+        gestaoContratoIds: Array.isArray(existente?.gestaoContratoIds)
+            ? existente.gestaoContratoIds.map(String)
+            : [],
+    };
+}
 function exigirEscopoMembro(acesso) {
     if (acesso.modulos.length === 0) {
         throw new ValidacaoAcessoError(exports.MSG_MODULO);
@@ -122,11 +139,12 @@ function normalizarBase(input, papeis) {
     };
 }
 function validarCriacao(input) {
-    const acesso = normalizarBase(input, ["admin", "membro"]);
+    const acesso = normalizarBase(input, ["admin", "membro", "leitura"]);
     if (acesso.role === "admin") {
         return { ...acesso, modulos: [], gestaoContratoIds: [] };
     }
-    exigirEscopoMembro(acesso);
+    if (papelComEscopo(acesso.role))
+        exigirEscopoMembro(acesso);
     return acesso;
 }
 function validarAtualizacao(input) {
@@ -134,8 +152,8 @@ function validarAtualizacao(input) {
     if (!uid) {
         throw new ValidacaoAcessoError(exports.MSG_UID);
     }
-    const acesso = normalizarBase(input, ["super_admin", "admin", "membro"]);
-    if (acesso.role === "membro") {
+    const acesso = normalizarBase(input, ["super_admin", "admin", "membro", "leitura"]);
+    if (papelComEscopo(acesso.role)) {
         exigirEscopoMembro(acesso);
     }
     return { ...acesso, uid };

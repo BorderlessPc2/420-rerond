@@ -16,7 +16,7 @@ import {
   patchListaItemJob,
 } from '../services/solicitacao/solicitacaoLista'
 import { isActiveJobState, TERMINAL_JOB_STATES, type AnaliseJob } from '../models/AnaliseJob'
-import type { EscopoAnalise, SolicitacaoWithFiles, TipoRelatorio } from '../models/Solicitacao.js'
+import type { AnaliseEtapa, EscopoAnalise, SolicitacaoWithFiles, TipoRelatorio } from '../models/Solicitacao.js'
 import RelatorioViewer from '../components/RelatorioViewer'
 import ModalReanalise from '../components/ModalReanalise'
 import { useAnaliseJob } from '../context/AnaliseJobProvider'
@@ -71,6 +71,8 @@ export default function Solicitacoes() {
     fichaAnalise?: SolicitacaoWithFiles['fichaAnalise']
     faseProjeto?: string | null
     interessado?: string | null
+    tipoAnaliseId?: string | null
+    arquivosMeta?: SolicitacaoWithFiles['arquivosMeta']
   } | null>(null)
   const [modalReanaliseAberto, setModalReanaliseAberto] = useState<SolicitacaoListaItem | null>(null)
   const [aprovandoId, setAprovandoId] = useState<string | null>(null)
@@ -305,6 +307,8 @@ export default function Solicitacoes() {
     fichaAnalise: solicitacao.fichaAnalise,
     faseProjeto: solicitacao.faseProjeto,
     interessado: solicitacao.interessado,
+    tipoAnaliseId: solicitacao.tipoAnaliseId,
+    arquivosMeta: solicitacao.arquivosMeta,
     conferenciaInputs: solicitacao.conferenciaInputs,
   })
 
@@ -363,85 +367,108 @@ export default function Solicitacoes() {
     }),
   })
 
+  const iniciarJobNaLista = async (
+    solicitacao: { id?: string; titulo: string; nomeConcessionaria?: string | null; concessionariaId?: string | null },
+    etapa?: AnaliseEtapa | null,
+    extras?: {
+      promptCustomizado?: string
+      novosPDFs?: File[]
+      tiposProjetoPraComparar?: string[]
+      escopoAnalise?: EscopoAnalise
+    },
+  ) => {
+    if (!solicitacao.id) return
+    const solicitacaoId = solicitacao.id
+    clearJobError()
+    const outcome = await iniciarAnaliseSolicitacao(
+      solicitacaoId,
+      extras?.promptCustomizado,
+      extras?.novosPDFs,
+      extras?.tiposProjetoPraComparar,
+      extras?.escopoAnalise,
+      etapa,
+    )
+    if (outcome.kind === 'queued') {
+      setLocalJobError(null)
+      setQueueNotice(
+        `"${solicitacao.titulo}" entrou na fila (posição ${outcome.position}). A análise atual não foi interrompida.`,
+      )
+      return
+    }
+    const { jobId } = outcome
+    beginJob(solicitacaoId, jobId, {
+      titulo: solicitacao.titulo,
+      nomeConcessionaria: solicitacao.nomeConcessionaria,
+      concessionariaId: solicitacao.concessionariaId,
+      analiseJobStatus: 'queued',
+      analiseJobProgress: 12,
+    }, {
+      id: jobId,
+      solicitacaoId,
+      state: 'queued',
+      progress: 12,
+      stage: 'prep',
+    })
+    setSolicitacoes((prev) =>
+      prev.map((item) =>
+        item.id === solicitacaoId
+          ? {
+              ...item,
+              analiseJobStatus: 'queued',
+              analiseJobProgress: 12,
+              activeAnaliseJobId: jobId,
+              analiseErroMensagem: null,
+            }
+          : item,
+      ),
+    )
+  }
+
   const handleReanalisar = async (
     promptCustomizado?: string,
     novosPDFs?: File[],
     tiposProjetoPraComparar?: string[],
     escopoAnalise?: EscopoAnalise,
-    etapa?: import('../models/Solicitacao').AnaliseEtapa | null,
+    etapa?: AnaliseEtapa | null,
   ) => {
     if (!modalReanaliseAberto?.id) return
-
     const solicitacao = modalReanaliseAberto
-    const solicitacaoId = solicitacao.id!
-    clearJobError()
-
     try {
-      const outcome = await iniciarAnaliseSolicitacao(
-        solicitacaoId,
+      await iniciarJobNaLista(solicitacao, etapa, {
         promptCustomizado,
         novosPDFs,
         tiposProjetoPraComparar,
         escopoAnalise,
-        etapa,
-      )
-
-      setModalReanaliseAberto(null)
-
-      if (outcome.kind === 'queued') {
-        setLocalJobError(null)
-        setQueueNotice(
-          `"${solicitacao.titulo}" entrou na fila (posição ${outcome.position}). A análise atual não foi interrompida.`,
-        )
-        return
-      }
-
-      const { jobId } = outcome
-      beginJob(solicitacaoId, jobId, {
-        titulo: solicitacao.titulo,
-        nomeConcessionaria: solicitacao.nomeConcessionaria,
-        concessionariaId: solicitacao.concessionariaId,
-        analiseJobStatus: 'queued',
-        analiseJobProgress: 12,
-      }, {
-        id: jobId,
-        solicitacaoId,
-        state: 'queued',
-        progress: 12,
-        stage: 'prep',
       })
-
-      setSolicitacoes((prev) =>
-        prev.map((item) =>
-          item.id === solicitacaoId
-            ? {
-                ...item,
-                analiseJobStatus: 'queued',
-                analiseJobProgress: 12,
-                activeAnaliseJobId: jobId,
-                analiseErroMensagem: null,
-              }
-            : item,
-        ),
-      )
+      setModalReanaliseAberto(null)
     } catch (error: unknown) {
-      console.error('Erro ao iniciar análise:', error)
       const message = humanizeAnaliseErrorMessage(
         error instanceof Error ? error.message : 'Erro ao iniciar análise.',
       )
       setLocalJobError(message)
       setSolicitacoes((prev) =>
         prev.map((item) =>
-          item.id === solicitacaoId
-            ? {
-                ...item,
-                analiseJobStatus: 'failed',
-                analiseErroMensagem: message,
-              }
+          item.id === solicitacao.id
+            ? { ...item, analiseJobStatus: 'failed', analiseErroMensagem: message }
             : item,
         ),
       )
       throw new Error(message)
+    }
+  }
+
+  const handleAnalisarEtapa = async (etapa: AnaliseEtapa) => {
+    if (!relatorioAberto?.solicitacaoId) return
+    const daLista = solicitacoes.find((item) => item.id === relatorioAberto.solicitacaoId)
+    try {
+      await iniciarJobNaLista(
+        daLista ?? { id: relatorioAberto.solicitacaoId, titulo: relatorioAberto.titulo },
+        etapa,
+      )
+    } catch (error: unknown) {
+      setLocalJobError(
+        humanizeAnaliseErrorMessage(error instanceof Error ? error.message : 'Erro ao iniciar análise.'),
+      )
     }
   }
 
@@ -799,7 +826,11 @@ export default function Solicitacoes() {
           fichaAnalise={relatorioAberto.fichaAnalise}
           faseProjeto={relatorioAberto.faseProjeto}
           interessado={relatorioAberto.interessado}
+          tipoAnaliseId={relatorioAberto.tipoAnaliseId}
+          arquivosMeta={relatorioAberto.arquivosMeta}
           somenteLeitura={!escreve}
+          ocupado={Boolean(analisandoId)}
+          onAnalisarEtapa={(etapa) => void handleAnalisarEtapa(etapa)}
           onRelatorioAtualizado={(resultado) => {
             setSolicitacoes((prev) =>
               prev.map((s) => (s.id === resultado.id ? mergeFullIntoLista(resultado) : s)),
@@ -818,6 +849,8 @@ export default function Solicitacoes() {
                     assertividadeScore: resultado.assertividadeScore ?? null,
                     goldenCaseIdsInjetados: resultado.goldenCaseIdsInjetados ?? null,
                     feedbackIdsInjetados: resultado.feedbackIdsInjetados ?? null,
+                    fichaAnalise: resultado.fichaAnalise ?? prev.fichaAnalise,
+                    arquivosMeta: resultado.arquivosMeta ?? prev.arquivosMeta,
                   }
                 : prev,
             )

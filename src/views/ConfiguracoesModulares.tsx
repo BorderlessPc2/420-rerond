@@ -17,6 +17,7 @@ import {
   updateOrganizacaoModeloRelatorio,
 } from '../services/organizacao/organizacaoService'
 import { FONTES_NORMATIVAS } from '../config/normasCatalogo'
+import { VOLUMES_PADRAO, type VolumeAnalise } from '../config/volumesAnalise'
 import ModuloLoadingSkeleton from '../components/loading/ModuloLoadingSkeleton'
 import './ConfiguracoesModulares.css'
 
@@ -315,6 +316,125 @@ export default function ConfiguracoesModulares() {
                 Descrição *
                 <textarea value={reqDesc} onChange={(e) => setReqDesc(e.target.value)} rows={2} />
               </label>
+              <h3 style={{ marginTop: 28 }}>Volumes</h3>
+              <p className="config-modular-hint">
+                Lista editável de volumes e documentos esperados (código SUROD, nome, obrigatório).
+                A próxima solicitação deste tipo usa esta lista.
+              </p>
+              {(tipoSelecionado.volumes ?? []).map((volume, volumeIndex) => (
+                <div key={volume.id} className="config-modular-card" style={{ marginTop: 12 }}>
+                  <label>
+                    Nome do volume
+                    <input
+                      value={volume.nome}
+                      onChange={(e) => {
+                        const volumes = [...(tipoSelecionado.volumes ?? [])]
+                        volumes[volumeIndex] = { ...volume, nome: e.target.value }
+                        void updateTipoAnalise(tipoSelecionado.id, { volumes }).then(() => reload())
+                      }}
+                    />
+                  </label>
+                  {(volume.documentosEsperados ?? []).map((doc, docIndex) => (
+                    <div key={`${volume.id}-${doc.codigo}-${docIndex}`} className="config-modular-grid">
+                      <label>
+                        Código
+                        <input
+                          value={doc.codigo}
+                          onChange={(e) => {
+                            const volumes = [...(tipoSelecionado.volumes ?? [])]
+                            const docs = [...volume.documentosEsperados]
+                            docs[docIndex] = { ...doc, codigo: e.target.value }
+                            volumes[volumeIndex] = { ...volume, documentosEsperados: docs }
+                            void updateTipoAnalise(tipoSelecionado.id, { volumes }).then(() => reload())
+                          }}
+                        />
+                      </label>
+                      <label>
+                        Nome
+                        <input
+                          value={doc.nome}
+                          onChange={(e) => {
+                            const volumes = [...(tipoSelecionado.volumes ?? [])]
+                            const docs = [...volume.documentosEsperados]
+                            docs[docIndex] = { ...doc, nome: e.target.value }
+                            volumes[volumeIndex] = { ...volume, documentosEsperados: docs }
+                            void updateTipoAnalise(tipoSelecionado.id, { volumes }).then(() => reload())
+                          }}
+                        />
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={doc.obrigatorio}
+                          onChange={(e) => {
+                            const volumes = [...(tipoSelecionado.volumes ?? [])]
+                            const docs = [...volume.documentosEsperados]
+                            docs[docIndex] = { ...doc, obrigatorio: e.target.checked }
+                            volumes[volumeIndex] = { ...volume, documentosEsperados: docs }
+                            void updateTipoAnalise(tipoSelecionado.id, { volumes }).then(() => reload())
+                          }}
+                        />
+                        Obrigatório
+                      </label>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="config-modular-btn-secondary"
+                    onClick={() => {
+                      const volumes = [...(tipoSelecionado.volumes ?? [])]
+                      volumes[volumeIndex] = {
+                        ...volume,
+                        documentosEsperados: [
+                          ...volume.documentosEsperados,
+                          { codigo: '', nome: '', obrigatorio: true },
+                        ],
+                      }
+                      void updateTipoAnalise(tipoSelecionado.id, { volumes }).then(() => reload())
+                    }}
+                  >
+                    Adicionar documento
+                  </button>
+                </div>
+              ))}
+              <div className="config-modular-grid" style={{ marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="config-modular-btn-secondary"
+                  onClick={() => {
+                    const existing = tipoSelecionado.volumes ?? []
+                    const volume: VolumeAnalise = {
+                      id: `vol-${existing.length + 1}`,
+                      nome: `Volume ${existing.length + 1}`,
+                      ordem: existing.length + 1,
+                      documentosEsperados: [],
+                    }
+                    void updateTipoAnalise(tipoSelecionado.id, { volumes: [...existing, volume] }).then(() => {
+                      flash('Volume adicionado.')
+                      return reload()
+                    })
+                  }}
+                >
+                  Adicionar volume
+                </button>
+                {VOLUMES_PADRAO[tipoSelecionado.id] && (
+                  <button
+                    type="button"
+                    className="config-modular-btn-secondary"
+                    onClick={() => {
+                      void updateTipoAnalise(tipoSelecionado.id, {
+                        volumes: VOLUMES_PADRAO[tipoSelecionado.id],
+                      }).then(() => {
+                        flash('Volumes do seed restaurados.')
+                        return reload()
+                      })
+                    }}
+                  >
+                    Restaurar seed
+                  </button>
+                )}
+              </div>
+
               <button
                 type="button"
                 className="config-modular-btn"
