@@ -38,6 +38,7 @@ type TabId = 'tipos' | 'checklist' | 'relatorio' | 'normas' | 'organizacoes'
 
 export default function ConfiguracoesModulares() {
   const [tab, setTab] = useState<TabId>('tipos')
+  const [buscaConfig, setBuscaConfig] = useState('')
   const [carregandoInicial, setCarregandoInicial] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -145,6 +146,15 @@ export default function ConfiguracoesModulares() {
           </button>
         ))}
       </nav>
+      <label className="config-modular-busca">
+        Buscar nesta aba
+        <input
+          type="search"
+          value={buscaConfig}
+          placeholder={tab === 'organizacoes' ? 'Nome da organização' : tab === 'normas' ? 'Norma ou arquivo' : 'Nome do tipo'}
+          onChange={(event) => setBuscaConfig(event.target.value)}
+        />
+      </label>
 
       {tab === 'tipos' && (
         <section className="config-modular-card">
@@ -223,7 +233,10 @@ export default function ConfiguracoesModulares() {
 
           <h3 style={{ marginTop: 24 }}>Tipos ativos</h3>
           <ul className="config-modular-list">
-            {tipos.map((tipo) => (
+            {tipos.filter((tipo) => {
+              const termo = buscaConfig.trim().toLocaleLowerCase('pt-BR')
+              return !termo || `${tipo.nome} ${tipo.descricao}`.toLocaleLowerCase('pt-BR').includes(termo)
+            }).map((tipo) => (
               <li key={tipo.id}>
                 <button
                   type="button"
@@ -492,7 +505,10 @@ export default function ConfiguracoesModulares() {
                 <span>Nenhuma organização carregada. Crie pelo wizard ou verifique o Firestore.</span>
               </li>
             )}
-            {organizacoes.map((org) => (
+            {organizacoes.filter((org) => {
+              const termo = buscaConfig.trim().toLocaleLowerCase('pt-BR')
+              return !termo || `${org.nome} ${org.categoria} ${org.area ?? ''}`.toLocaleLowerCase('pt-BR').includes(termo)
+            }).map((org) => (
               <li key={org.id}>
                 <button
                   type="button"
@@ -640,7 +656,10 @@ export default function ConfiguracoesModulares() {
           </label>
           <h3>Catálogo</h3>
           <ul className="config-modular-list">
-            {FONTES_NORMATIVAS.slice(0, 40).map((n) => (
+            {FONTES_NORMATIVAS.filter((n) => {
+              const termo = buscaConfig.trim().toLocaleLowerCase('pt-BR')
+              return !termo || `${n.titulo} ${n.id}`.toLocaleLowerCase('pt-BR').includes(termo)
+            }).slice(0, 40).map((n) => (
               <li key={n.id}>
                 <strong>{n.titulo}</strong>
                 <span>

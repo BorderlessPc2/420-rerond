@@ -673,14 +673,11 @@ export const watchdogAnaliseJobs = onSchedule(
       }
     }
 
-    let solicitationCursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
-    let solicitationMore = true;
-    while (solicitationMore) {
-      let query = firestore.collection(COLLECTION).orderBy("__name__").limit(pageSize) as Query;
-      if (solicitationCursor) query = query.startAfter(solicitationCursor);
-      const snapshot = await query.get();
-      solicitationMore = snapshot.size === pageSize;
-      solicitationCursor = snapshot.docs.at(-1);
+    const snapshot = await firestore.collection(COLLECTION)
+      .where("activeAnaliseJobId", "!=", null)
+      .limit(pageSize)
+      .get();
+    {
       for (const solicitationSnapshot of snapshot.docs) {
         const data = solicitationSnapshot.data();
         const activeJobId = typeof data.activeAnaliseJobId === "string" ? data.activeAnaliseJobId : "";

@@ -5,16 +5,19 @@ import {
   useMemo,
   useState,
 } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useNavigate } from 'react-router-dom'
+import { signOut } from 'firebase/auth'
 import { doc, onSnapshot } from 'firebase/firestore'
-import { db } from '../lib/firebase'
-import type { PlatformMembro } from '../config/platformAcesso'
+import { auth, db } from '../lib/firebase'
+import { MSG_CONTA_INATIVADA, type PlatformMembro } from '../config/platformAcesso'
 import { useAuth } from './AuthProvider'
 
 type PlatformMemberContextValue = {
   membro: PlatformMembro | null
   /** Sem documento = usuário legado (acesso total até migrar). */
   legadoSemPerfil: boolean
+  /** Falha ao ler o perfil. Não libera módulo. */
+  erroPerfil: boolean
   loading: boolean
 }
 
@@ -22,8 +25,10 @@ const PlatformMemberContext = createContext<PlatformMemberContextValue | undefin
 
 export function PlatformMemberProvider() {
   const { user, loading: authLoading } = useAuth()
+  const navigate = useNavigate()
   const [membro, setMembro] = useState<PlatformMembro | null>(null)
   const [legadoSemPerfil, setLegadoSemPerfil] = useState(false)
+  const [erroPerfil, setErroPerfil] = useState(false)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -31,6 +36,7 @@ export function PlatformMemberProvider() {
     if (!user) {
       setMembro(null)
       setLegadoSemPerfil(false)
+      setErroPerfil(false)
       setLoading(false)
       return
     }
@@ -43,24 +49,39 @@ export function PlatformMemberProvider() {
         if (!snap.exists()) {
           setMembro(null)
           setLegadoSemPerfil(true)
-        } else {
-          setMembro(snap.data() as PlatformMembro)
-          setLegadoSemPerfil(false)
+          setErroPerfil(false)
+          setLoading(false)
+          return
         }
+        const dados = snap.data() as PlatformMembro
+        if (dados.ativo === false) {
+          setMembro(dados)
+          setLegadoSemPerfil(false)
+          setErroPerfil(false)
+          setLoading(false)
+          void signOut(auth).finally(() => {
+            navigate('/login', { replace: true, state: { motivo: 'inativa', mensagem: MSG_CONTA_INATIVADA } })
+          })
+          return
+        }
+        setMembro(dados)
+        setLegadoSemPerfil(false)
+        setErroPerfil(false)
         setLoading(false)
       },
       () => {
         setMembro(null)
-        setLegadoSemPerfil(true)
+        setLegadoSemPerfil(false)
+        setErroPerfil(true)
         setLoading(false)
       },
     )
     return unsub
-  }, [user, authLoading])
+  }, [user, authLoading, navigate])
 
   const value = useMemo(
-    () => ({ membro, legadoSemPerfil, loading: authLoading || loading }),
-    [membro, legadoSemPerfil, authLoading, loading],
+    () => ({ membro, legadoSemPerfil, erroPerfil, loading: authLoading || loading }),
+    [membro, legadoSemPerfil, erroPerfil, authLoading, loading],
   )
 
   return (

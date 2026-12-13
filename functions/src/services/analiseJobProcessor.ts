@@ -7,6 +7,7 @@ import {
   runCompatibilizacao,
 } from "./fichaAnalise";
 import { getStorage } from "firebase-admin/storage";
+import { loadDocumentChunksFromIndex } from "./documentIndexService";
 import {
   initOpenAI,
   analyze,
@@ -665,19 +666,40 @@ export async function runAnaliseJob(params: {
       url: string;
       tipoDocumento?: string;
     }> = [];
-    for (const url of pdfUrls) {
-      try {
-        const buffer = await downloadStorageFile(url);
+    let baixados = 0;
+    let cursorDownload = 0;
+    const baixarPdf = async () => {
+      while (cursorDownload < pdfUrls.length) {
+        const index = cursorDownload;
+        cursorDownload += 1;
+        const url = pdfUrls[index];
         const meta = arquivosMeta.find((m) => m.url === url);
-        pdfBuffersRaw.push({
-          filename: meta?.nome || extractFilenameFromUrl(url),
-          buffer,
-          url,
-          tipoDocumento: meta?.tipoDocumento,
-        });
-      } catch (err) {
-        console.error(`Erro ao baixar PDF: ${url}`, err);
+        const nome = meta?.nome || extractFilenameFromUrl(url);
+        await updateJob(
+          jobRef,
+          solicitacaoRef,
+          "extracting",
+          28 + Math.round((baixados / Math.max(pdfUrls.length, 1)) * 16),
+          `pdf ${index + 1}/${pdfUrls.length}: ${nome}`,
+        );
+        try {
+          const buffer = await downloadStorageFile(url);
+          pdfBuffersRaw.push({
+            filename: nome,
+            buffer,
+            url,
+            tipoDocumento: meta?.tipoDocumento,
+          });
+        } catch (err) {
+          console.error(`Erro ao baixar PDF: ${url}`, err);
+        } finally {
+          baixados += 1;
+        }
       }
+    };
+    if (pdfUrls.length > 0) {
+      const trabalhadores = Math.min(3, pdfUrls.length);
+      await Promise.all(Array.from({ length: trabalhadores }, () => baixarPdf()));
     }
     const pdfsDoVolume = etapa?.tipo === "volume" && etapa.volumeId
       ? pdfBuffersRaw.filter((pdf) => {
@@ -973,10 +995,28 @@ export async function runAnaliseJob(params: {
           ),
         };
 
-        const chunks = await extractPdfTextChunks(extractionPlan.selected, {
-          maxChunksPerPdf: 5,
-          maxTextCharsPerPdf: 50_000,
-        });
+        const indexed = await loadDocumentChunksFromIndex(
+          db,
+          params.solicitacaoId,
+          extractionPlan.selected
+            .filter((pdf) => Boolean(pdf.url))
+            .map((pdf) => ({ url: pdf.url as string, sizeBytes: pdf.buffer.length })),
+          COLLECTION,
+        );
+        const urlsNoIndice = new Set(
+          extractionPlan.selected
+            .map((pdf) => pdf.url)
+            .filter((url): url is string => Boolean(url) && !indexed.missUrls.some((miss) => miss.url === url)),
+        );
+        const faltantes = extractionPlan.selected.filter((pdf) => !pdf.url || !urlsNoIndice.has(pdf.url));
+        const extraidos = faltantes.length
+          ? await extractPdfTextChunks(faltantes, {
+              maxChunksPerPdf: 5,
+              maxTextCharsPerPdf: 50_000,
+            })
+          : [];
+        const chunks = [...indexed.chunks, ...extraidos];
+        documentRagTelemetry.cacheHits = indexed.cacheHits;
         const selectedChunks = await selecionarChunksRelevantes({
           chunks,
           query: ragQueryText || requisitosFormatados,

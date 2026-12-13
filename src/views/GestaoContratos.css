@@ -109,7 +109,10 @@
 .gestao-contracts-search svg { position: absolute; inset-inline-start: 11px; color: var(--color-text-soft); pointer-events: none; }
 .gestao-contracts-search input { min-block-size: 40px; inline-size: 100%; padding: 8px 11px 8px 36px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text); font: inherit; }
 .gestao-contracts-search input:focus { border-color: var(--color-primary-600); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary-600) 20%, transparent); }
-.gestao-contracts-sort { display: grid; gap: 4px; color: var(--color-text-soft); font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.gestao-contracts-sort { display: grid; gap: 4px; min-inline-size: 11.5rem; text-transform: none; }
+.gestao-contracts-sort .select-dropdown-label { font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.gestao-contracts-sort .select-dropdown-trigger,
+.gestao-contracts-sort .select-dropdown-option { text-transform: none; letter-spacing: normal; font-weight: 500; }
 .gestao-contracts-sort select { min-block-size: 40px; padding: 7px 10px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: .88rem; }
 .gestao-empty-search { text-align: center; }
 .gestao-empty-search p { margin-inline: auto; }

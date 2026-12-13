@@ -83,7 +83,6 @@ export default function SelectDropdown({ label, value, options, onChange, id }: 
 
   return <div className="select-dropdown" ref={rootRef}>
     <span className="select-dropdown-label" id={`${triggerId}-label`}>{label}</span>
-    <span className="select-dropdown-label" id={`${triggerId}-label`}>{label}</span>
     <button
       ref={triggerRef}
       id={triggerId}
@@ -106,6 +105,7 @@ export default function SelectDropdown({ label, value, options, onChange, id }: 
           ref={(element) => { optionRefs.current[index] = element }}
           type="button"
           role="option"
+          className={`select-dropdown-option${index === activeIndex ? ' is-active' : ''}`}
           aria-selected={option.value === value}
           onClick={() => choose(option)}
           onKeyDown={handleOptionKeyDown}

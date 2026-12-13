@@ -129,6 +129,7 @@ export default function MetricasIA() {
   const [goldens, setGoldens] = useState<Awaited<ReturnType<typeof listGoldenCases>>>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [buscaMetrica, setBuscaMetrica] = useState('')
 
   useEffect(() => {
     void (async () => {
@@ -403,6 +404,10 @@ export default function MetricasIA() {
             <BarChart3 size={18} />
             Por tipo de análise
           </h2>
+          <label>
+            Buscar tipo
+            <input type="search" value={buscaMetrica} placeholder="Nome do tipo" onChange={(event) => setBuscaMetrica(event.target.value)} />
+          </label>
         </div>
         <div className="metricas-ia-table-scroll">
           <table className="metricas-ia-table">
@@ -430,7 +435,10 @@ export default function MetricasIA() {
               </tr>
             </thead>
             <tbody>
-              {metricas.map((row) => (
+              {metricas.filter((row) => {
+                const termo = buscaMetrica.trim().toLocaleLowerCase('pt-BR')
+                return !termo || row.tipo.toLocaleLowerCase('pt-BR').includes(termo)
+              }).map((row) => (
                 <tr key={row.tipo}>
                   <td>{row.tipo}</td>
                   <td>{row.analises}</td>

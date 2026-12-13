@@ -254,7 +254,7 @@ async function enqueueOrStartAnalise(params) {
         promptCustomizado: params.promptCustomizado ?? null,
         tiposProjetoPraComparar: params.tiposProjetoPraComparar,
         escopoAnalise: params.escopoAnalise,
-        enqueuedAt: firestore_1.FieldValue.serverTimestamp(),
+        enqueuedAt: firestore_1.Timestamp.now(),
     };
     items.push(newItem);
     await filaRef(params.db, params.userId).set((0, firestoreSanitizer_1.sanitizeForFirestore)({

@@ -7,6 +7,38 @@
         { "fieldPath": "contratoId", "order": "ASCENDING" },
         { "fieldPath": "protocoloId", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "analiseJobs",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "state", "order": "ASCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "platformAuditoria",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "alvoUid", "order": "ASCENDING" },
+        { "fieldPath": "criadoEm", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "platformAuditoria",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "actorUid", "order": "ASCENDING" },
+        { "fieldPath": "criadoEm", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "gestaoMovimentos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "autor", "order": "ASCENDING" },
+        { "fieldPath": "em", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

@@ -22,7 +22,7 @@ const COLLECTION =
   import.meta.env.VITE_FIRESTORE_TIPOS_ANALISE_COLLECTION?.trim() || 'tiposAnalise'
 
 const MOCK_KEY = 'rerond-tipos-analise-mock-v4'
-const SEED_SYNC_KEY = 'rerond-tipos-seed-sync-v3'
+const SEED_SYNC_KEY = 'rerond-tipos-seed-sync-v4'
 
 let mockMode = false
 

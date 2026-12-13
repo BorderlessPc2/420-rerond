@@ -344,6 +344,15 @@
   border-color: var(--color-primary-600);
 }
 
+.admin-acessos-excluir {
+  color: var(--color-danger);
+  border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-border));
+}
+
+.admin-acessos-descarte .admin-acessos-campo-erro {
+  grid-column: 1 / -1;
+}
+
 .admin-acessos-campo-erro {
   color: var(--color-danger);
   font-size: .8rem;

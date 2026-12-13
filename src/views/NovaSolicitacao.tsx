@@ -26,7 +26,7 @@ import type { ConcessionariaPerfil } from '../models/ConcessionariaPerfil'
 import { listTiposAnalise } from '../services/tipoAnalise/tipoAnaliseService'
 import type { TipoAnalise } from '../models/TipoAnalise'
 import { volumesDoTipo } from '../config/volumesAnalise'
-import { classificarArquivo, presencaDoVolume } from '../utils/classificarArquivoSurod'
+import { classificarArquivo, presencaDoVolume, tipoDocumentoDoCodigo } from '../utils/classificarArquivoSurod'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import { podeEscrever } from '../config/platformAcesso'
 import {
@@ -92,8 +92,8 @@ const montarDadosObra = (data: FormData) => {
 export default function NovaSolicitacao() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { membro } = usePlatformMember()
-  const escreve = podeEscrever(membro)
+  const { membro, legadoSemPerfil } = usePlatformMember()
+  const escreve = legadoSemPerfil || podeEscrever(membro)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [formData, setFormData] = useState<FormData>({
     cliente: '',
@@ -138,6 +138,7 @@ export default function NovaSolicitacao() {
   const [fileDocumentTypes, setFileDocumentTypes] = useState<Record<string, TipoDocumentoAnexo>>({})
   /** Valor do <select> (pode ser id custom_* do perfil). */
   const [fileDocumentSelectValues, setFileDocumentSelectValues] = useState<Record<string, string>>({})
+  const [fileCodigoEscolhido, setFileCodigoEscolhido] = useState<Record<string, string>>({})
   const tiposDocumentoOptions = useMemo(
     () => buildTiposDocumentoOptions(selectedPerfil?.documentosCustom),
     [selectedPerfil],
@@ -463,6 +464,12 @@ export default function NovaSolicitacao() {
     }
     for (const file of files) {
       const key = getFileKey(file)
+      const volumeId = fileVolumeIds[key]
+      const classe = volumeId ? classificarArquivo(file.name, volumes, volumeId) : null
+      if (classe?.status === 'ambiguo' && !fileCodigoEscolhido[key]) {
+        setError(`Escolha o documento de "${file.name}". O nome combina com mais de um item.`)
+        return
+      }
       if (fileDocumentTypes[key] === 'outro' && !fileDocumentLabels[key]?.trim()) {
         setError(`Informe o nome do tipo de documento para "${file.name}" (Outro).`)
         return
@@ -737,13 +744,33 @@ export default function NovaSolicitacao() {
             <div className="files-list">
               {files.map((file, index) => {
                 const fileKey = getFileKey(file)
+                const classeArquivo = fileVolumeIds[fileKey]
+                  ? classificarArquivo(file.name, volumes, fileVolumeIds[fileKey])
+                  : null
+                const ambiguo = classeArquivo?.status === 'ambiguo' && !fileCodigoEscolhido[fileKey]
                 return (
                   <div key={fileKey} className="file-item">
                     <span className="file-name">{file.name}</span>
-                    {!(
-                      fileVolumeIds[fileKey] &&
-                      classificarArquivo(file.name, volumes, fileVolumeIds[fileKey]).status === 'unico'
-                    ) && (
+                    {ambiguo && classeArquivo?.status === 'ambiguo' && (
+                      <div className="file-ambiguo" role="group" aria-label={`Documento de ${file.name}`}>
+                        <span>Este nome combina com mais de um documento. Escolha:</span>
+                        {classeArquivo.opcoes.map((opcao) => (
+                          <button
+                            key={opcao.codigo}
+                            type="button"
+                            onClick={() => {
+                              setFileCodigoEscolhido((prev) => ({ ...prev, [fileKey]: opcao.codigo }))
+                              const tipo = tipoDocumentoDoCodigo(opcao.codigo)
+                              setFileDocumentTypes((prev) => ({ ...prev, [fileKey]: tipo }))
+                              setFileDocumentSelectValues((prev) => ({ ...prev, [fileKey]: tipo }))
+                            }}
+                          >
+                            {opcao.nome}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {!ambiguo && !(classeArquivo?.status === 'unico' || fileCodigoEscolhido[fileKey]) && (
                       <>
                         <select
                           className="file-type-select"

@@ -26,6 +26,7 @@ import { listTiposAnalise } from '../services/tipoAnalise/tipoAnaliseService'
 import { volumesDoTipo } from '../config/volumesAnalise'
 import { classificarArquivo } from '../utils/classificarArquivoSurod'
 import VolumesEtapaPanel from '../components/VolumesEtapaPanel'
+import DocumentoViewer from '../components/DocumentoViewer'
 import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import { podeEscrever } from '../config/platformAcesso'
@@ -34,8 +35,8 @@ import './NovaSolicitacao.css'
 export default function EditarSolicitacao() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { membro } = usePlatformMember()
-  const escreve = podeEscrever(membro)
+  const { membro, legadoSemPerfil } = usePlatformMember()
+  const escreve = legadoSemPerfil || podeEscrever(membro)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const replaceInputRef = useRef<HTMLInputElement>(null)
 
@@ -60,6 +61,8 @@ export default function EditarSolicitacao() {
   const [nomeConcessionaria, setNomeConcessionaria] = useState('')
   const [observacoes, setObservacoes] = useState('')
 
+  const [buscaArquivo, setBuscaArquivo] = useState('')
+  const [documentoAberto, setDocumentoAberto] = useState<{ url: string; nome: string } | null>(null)
   const [arquivosMeta, setArquivosMeta] = useState<
     Array<{
       url: string
@@ -510,6 +513,10 @@ export default function EditarSolicitacao() {
 
         <div className="form-section">
           <h2 className="section-title">Arquivos</h2>
+          <label>
+            Buscar arquivo
+            <input type="search" value={buscaArquivo} placeholder="Nome do arquivo" onChange={(event) => setBuscaArquivo(event.target.value)} />
+          </label>
           <input
             ref={replaceInputRef}
             type="file"
@@ -519,11 +526,25 @@ export default function EditarSolicitacao() {
           />
           <div className="files-list">
             {arquivosMeta.length === 0 && <p>Nenhum arquivo anexado.</p>}
-            {arquivosMeta.map((meta) => (
+            {arquivosMeta.filter((meta) => {
+              const termo = buscaArquivo.trim().toLocaleLowerCase('pt-BR')
+              return !termo || meta.nome.toLocaleLowerCase('pt-BR').includes(termo)
+            }).length === 0 && buscaArquivo.trim() && <p>Nenhum resultado para “{buscaArquivo.trim()}”.</p>}
+            {arquivosMeta.filter((meta) => {
+              const termo = buscaArquivo.trim().toLocaleLowerCase('pt-BR')
+              return !termo || meta.nome.toLocaleLowerCase('pt-BR').includes(termo)
+            }).map((meta) => (
               <div key={meta.url} className="file-item" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <strong>{meta.nome}</strong>
                   <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => setDocumentoAberto({ url: meta.url, nome: meta.nome })}
+                    >
+                      Abrir
+                    </button>
                     <button
                       type="button"
                       className="link-button"
@@ -684,6 +705,13 @@ export default function EditarSolicitacao() {
           </div>
         )}
       </div>
+      {documentoAberto && (
+        <DocumentoViewer
+          url={documentoAberto.url}
+          nome={documentoAberto.nome}
+          onClose={() => setDocumentoAberto(null)}
+        />
+      )}
     </div>
   )
 }

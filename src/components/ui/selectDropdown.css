@@ -77,11 +77,12 @@
 .select-dropdown-popover {
   position: absolute;
   z-index: 40;
-  inset-inline-start: 0;
-  inset-inline-end: auto;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
   inset-block-start: calc(100% + 6px);
-  inline-size: max(100%, 22rem);
-  max-inline-size: min(34rem, calc(100vw - 24px));
+  inline-size: max(100%, max-content);
+  min-inline-size: 100%;
+  max-inline-size: min(22rem, calc(100vw - 24px));
   max-block-size: 280px;
   overflow-x: hidden;
   overflow-y: auto;
@@ -90,6 +91,12 @@
   border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-md);
+}
+
+.select-dropdown-popover [role="listbox"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .gestao-page .select-dropdown-option,

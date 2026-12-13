@@ -47,9 +47,11 @@ export function normalizarEmail(email: string): string {
   return email.trim().toLowerCase()
 }
 
+export const MSG_CONTA_INATIVADA =
+  'Esta conta foi inativada. Procure um administrador da Baseinfra.'
+
 export function podeEscrever(membro: PlatformMembro | null | undefined): boolean {
-  if (!membro) return true
-  if (!membro.ativo) return false
+  if (!membro?.ativo) return false
   return membro.role !== 'leitura'
 }
 
@@ -64,7 +66,7 @@ export function podeGerirMembros(
 }
 
 export function acessoTotalGestaoContratos(membro: PlatformMembro | null | undefined): boolean {
-  if (!membro?.ativo) return true
+  if (!membro?.ativo) return false
   if (membro.role === 'super_admin' || membro.role === 'admin') return true
   return false
 }
@@ -74,8 +76,7 @@ export function temModulo(
   modulo: PlatformModuloId,
   email?: string | null,
 ): boolean {
-  if (!membro) return true
-  if (!membro.ativo) return false
+  if (!membro?.ativo) return false
   if (membro.role === 'super_admin' || membro.role === 'admin') return true
   if (modulo === 'admin_acessos') return podeGerirMembros(membro, email)
   return membro.modulos.includes(modulo)
@@ -85,14 +86,27 @@ export function gestaoContratoVisivel(
   membro: PlatformMembro | null | undefined,
   contratoId: string,
 ): boolean {
-  if (!membro) return true
-  if (!membro.ativo) return false
+  if (!membro?.ativo) return false
   if (acessoTotalGestaoContratos(membro)) return true
   if (!membro.modulos.includes('gestao_contratos')) return false
   return membro.gestaoContratoIds.includes(contratoId)
 }
 
+/** Como listar contratos no Firestore: collection inteira quebra a rule se o perfil só vê alguns IDs. */
+export function consultaContratosGestao(
+  membro: PlatformMembro | null | undefined,
+  legadoSemPerfil: boolean,
+): { todos: boolean; ids: string[] } {
+  if (legadoSemPerfil) return { todos: true, ids: [] }
+  if (membro && acessoTotalGestaoContratos(membro)) return { todos: true, ids: [] }
+  const ids = Array.isArray(membro?.gestaoContratoIds)
+    ? [...new Set(membro.gestaoContratoIds.map((id) => String(id).trim()).filter(Boolean))]
+    : []
+  return { todos: false, ids }
+}
+
 export function rotaInicialMembro(membro: PlatformMembro | null | undefined): string {
+  if (membro && membro.ativo === false) return '/login'
   if (!membro || acessoTotalGestaoContratos(membro)) return '/dashboard'
   if (
     membro.modulos.includes('gestao_contratos')

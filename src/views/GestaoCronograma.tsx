@@ -70,6 +70,7 @@ export default function GestaoCronograma() {
   const [filaCarregando, setFilaCarregando] = useState(true)
   const [salvandoFila, setSalvandoFila] = useState(false)
   const [mostrarConcluidos, setMostrarConcluidos] = useState(false)
+  const [buscaCronograma, setBuscaCronograma] = useState('')
   const [marcos, setMarcos] = useState<CronogramaMarco[]>([])
   const [movimentosPorProtocolo, setMovimentosPorProtocolo] = useState<Record<string, (Movimento & { id: string })[]>>({})
   const [error, setError] = useState('')
@@ -101,6 +102,13 @@ export default function GestaoCronograma() {
   const filaProtocolos = useMemo(
     () => filaIds.map((id) => protocoloMap.get(id)).filter((p): p is Protocolo => Boolean(p)),
     [filaIds, protocoloMap],
+  )
+  const termoCronograma = buscaCronograma.trim().toLocaleLowerCase('pt-BR')
+  const filaVisivel = useMemo(
+    () => (termoCronograma
+      ? filaProtocolos.filter((item) => item.titulo.toLocaleLowerCase('pt-BR').includes(termoCronograma))
+      : filaProtocolos),
+    [filaProtocolos, termoCronograma],
   )
 
   useEffect(() => {
@@ -279,6 +287,10 @@ export default function GestaoCronograma() {
       </div>
 
       <div className="gestao-cronograma-toolbar">
+        <label className="gestao-contracts-search">
+          Buscar
+          <input type="search" value={buscaCronograma} placeholder="Protocolo ou marco" onChange={(event) => setBuscaCronograma(event.target.value)} />
+        </label>
         <label className="gestao-cronograma-toggle">
           <input
             type="checkbox"
@@ -323,8 +335,8 @@ export default function GestaoCronograma() {
               <div key={dia.iso} className="gestao-cronograma-dia">
                 <span className="gestao-eyebrow">{dia.rotulo}</span>
                 <ul>
-                  {(agenda[dia.iso] ?? []).length ? (
-                    (agenda[dia.iso] ?? []).map((ev) =>
+                  {(agenda[dia.iso] ?? []).filter((ev) => !termoCronograma || `${ev.tipo === 'previsao' ? ev.protocolo.titulo : `${ev.protocoloTitulo} ${ev.titulo}`}`.toLocaleLowerCase('pt-BR').includes(termoCronograma)).length ? (
+                    (agenda[dia.iso] ?? []).filter((ev) => !termoCronograma || `${ev.tipo === 'previsao' ? ev.protocolo.titulo : `${ev.protocoloTitulo} ${ev.titulo}`}`.toLocaleLowerCase('pt-BR').includes(termoCronograma)).map((ev) =>
                       ev.tipo === 'previsao' ? (
                         <li key={`p-${ev.protocolo.id}`} className="gestao-cronograma-chip-previsto">
                           <Link to={`/gestao-contratos/${contratoId}/protocolos/${ev.protocolo.id}`}>{ev.protocolo.titulo}</Link>
@@ -347,19 +359,19 @@ export default function GestaoCronograma() {
       </section>
 
       <h3>
-        Fila da semana <span className="gestao-count">{filaProtocolos.length}</span>
+        Fila da semana <span className="gestao-count">{filaVisivel.length}</span>
       </h3>
 
-      {!filaProtocolos.length ? (
+      {!filaVisivel.length ? (
         <p>Não há protocolos nesta visão. Ative concluídos na semana ou cadastre protocolos ativos.</p>
       ) : (
         <ul className="gestao-cronograma-fila">
-          {filaProtocolos.map((p, index) => (
+          {filaVisivel.map((p) => (
             <CronogramaFilaRow
               key={p.id}
               contratoId={contratoId}
               protocolo={p}
-              index={index}
+              index={filaProtocolos.findIndex((item) => item.id === p.id)}
               total={filaProtocolos.length}
               salvandoFila={salvandoFila}
               movimentos={movimentosPorProtocolo[p.id] ?? []}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { podeEscrever } from '../config/platformAcesso'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -27,8 +27,8 @@ import './Solicitacoes.css'
 
 export default function Solicitacoes() {
   const navigate = useNavigate()
-  const { membro } = usePlatformMember()
-  const escreve = podeEscrever(membro)
+  const { membro, legadoSemPerfil } = usePlatformMember()
+  const escreve = legadoSemPerfil || podeEscrever(membro)
   const location = useLocation()
   const [solicitacoes, setSolicitacoes] = useState<SolicitacaoListaItem[]>([])
   const [cursorId, setCursorId] = useState<string | null>(null)
@@ -78,6 +78,7 @@ export default function Solicitacoes() {
   const [aprovandoId, setAprovandoId] = useState<string | null>(null)
   const [rejeitandoId, setRejeitandoId] = useState<string | null>(null)
   const [localJobError, setLocalJobError] = useState<string | null>(null)
+  const [busca, setBusca] = useState('')
   const [queueNotice, setQueueNotice] = useState<string | null>(null)
   const {
     analisandoId,
@@ -504,6 +505,15 @@ export default function Solicitacoes() {
     }
   }
 
+  const solicitacoesVisiveis = useMemo(() => {
+    const termo = busca.trim().toLocaleLowerCase('pt-BR')
+    if (!termo) return solicitacoes
+    return solicitacoes.filter((item) =>
+      [item.titulo, item.localizacao, item.nomeConcessionaria, item.status, item.tipoAnaliseNomeUsado, item.tipoObra]
+        .some((value) => String(value ?? '').toLocaleLowerCase('pt-BR').includes(termo)),
+    )
+  }, [solicitacoes, busca])
+
   if (loading) {
     return <SolicitacaoLoadingSkeleton variant="lista" label="Carregando solicitações" />
   }
@@ -514,6 +524,15 @@ export default function Solicitacoes() {
     <div className="solicitacoes-container">
       <div className="solicitacoes-header">
         <h1>Solicitações</h1>
+        <label className="solicitacoes-busca">
+          <span className="sr-only">Buscar solicitação</span>
+          <input
+            type="search"
+            value={busca}
+            placeholder="Título, local, concessionária ou status"
+            onChange={(event) => setBusca(event.target.value)}
+          />
+        </label>
         <button
           className="btn-nova-solicitacao"
           onClick={() => navigate('/nova-solicitacao')}
@@ -576,8 +595,13 @@ export default function Solicitacoes() {
         </div>
       ) : (
         <>
+          {solicitacoesVisiveis.length === 0 ? (
+            <div className="empty-state">
+              <h2>Nenhum resultado para “{busca.trim()}”</h2>
+            </div>
+          ) : (
           <div className="solicitacoes-grid">
-            {solicitacoes.map((solicitacao) => {
+            {solicitacoesVisiveis.map((solicitacao) => {
               const tipoAnaliseLabel =
                 solicitacao.tipoAnaliseNomeUsado ||
                 solicitacao.tipoAnaliseDescricao ||
@@ -787,6 +811,7 @@ export default function Solicitacoes() {
               )
             })}
           </div>
+          )}
           {hasMore && (
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 20 }}>
               <button
