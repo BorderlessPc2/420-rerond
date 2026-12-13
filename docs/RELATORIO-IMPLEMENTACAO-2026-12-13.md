@@ -1,6 +1,6 @@
 # Relatório de implementação — 13/12/2026
 
-O que o produto passou a fazer neste dia, no código da branch `feat/feedback-meet-analise-acesso` (projeto Firebase `rerond-c747b`). O site publicado continua **https://base-infra.web.app**. Este commit ainda **não** foi publicado: rules, índices, functions e hosting precisam de deploy para valer em produção.
+O que o produto passou a fazer neste dia, no código da branch `feat/feedback-meet-analise-acesso`, commit `7b04196` (projeto Firebase `rerond-c747b`). O site publicado continua **https://base-infra.web.app**. Este commit ainda **não** foi publicado no hosting: rules, índices, functions e o site precisam de deploy para valer em produção.
 
 Spec da auditoria: `docs/superpowers/specs/2026-12-13-performance-cache-perfis-busca-design.md`.
 
