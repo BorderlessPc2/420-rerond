@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useOutletContext, useParams, useSearchParams } from 'react-router-dom'
-import { criarPonto, pontoStatus, vincularPontosProtocolo, type Ponto } from '../services/gestaoContratos'
+import { criarPonto, excluirPontos, pontoStatus, vincularPontosProtocolo, type Ponto } from '../services/gestaoContratos'
+import { podeEscrever } from '../config/platformAcesso'
+import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import type { GestaoContext } from './GestaoContratoDetalhe'
 import ModalGestao from '../components/gestao/ModalGestao'
 import GestaoLoadingSkeleton from '../components/gestao/GestaoLoadingSkeleton'
@@ -16,6 +18,8 @@ export default function GestaoPontos() {
   const { contratoId = '' } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const { protocolos, pontos, loading, refresh } = useOutletContext<GestaoContext>()
+  const { membro, legadoSemPerfil } = usePlatformMember()
+  const podeExcluir = legadoSemPerfil || podeEscrever(membro)
   const [ordem, setOrdem] = useState<GestaoOrdemPonto>('codigo')
   const busca = searchParams.get('q') ?? ''
   const pontosLista = useMemo(() => ordenarPontos(pontos, ordem), [pontos, ordem])
@@ -45,6 +49,7 @@ export default function GestaoPontos() {
   const [selecionados, setSelecionados] = useState<string[]>([])
   const [vinculoEmLote, setVinculoEmLote] = useState('')
   const [vinculando, setVinculando] = useState(false)
+  const [excluindoLote, setExcluindoLote] = useState(false)
   const [painel, setPainel] = useState<{ ponto: Ponto; tab: PontoPainelTab } | null>(null)
   const [filtrosAbertos, setFiltrosAbertos] = useState(false)
 
@@ -143,6 +148,29 @@ export default function GestaoPontos() {
     }
   }
 
+  const excluirSelecionados = async () => {
+    if (!selecionados.length) return
+    const ok = window.confirm(
+      selecionados.length === 1
+        ? 'Excluir o ponto selecionado? Esta exclusão não pode ser desfeita.'
+        : `Excluir ${selecionados.length} pontos? Esta exclusão não pode ser desfeita.`,
+    )
+    if (!ok) return
+    setExcluindoLote(true)
+    try {
+      const total = selecionados.length
+      await excluirPontos(contratoId, selecionados)
+      setSelecionados([])
+      await refresh()
+      setError('')
+      setSuccess(`${total} ${total === 1 ? 'ponto excluído' : 'pontos excluídos'}.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao excluir pontos.')
+    } finally {
+      setExcluindoLote(false)
+    }
+  }
+
   if (loading) return <GestaoLoadingSkeleton variant="lista" label="Carregando pontos" />
 
   return (
@@ -221,6 +249,11 @@ export default function GestaoPontos() {
             </select>
           </label>
           <button type="button" onClick={() => void vincularSelecionados()} disabled={vinculando || !vinculoEmLote}>{vinculando ? 'Vinculando…' : 'Vincular selecionados'}</button>
+          {podeExcluir ? (
+            <button type="button" className="gestao-danger-button" onClick={() => void excluirSelecionados()} disabled={excluindoLote}>
+              {excluindoLote ? 'Excluindo…' : 'Excluir selecionados'}
+            </button>
+          ) : null}
           <button type="button" className="gestao-button-secondary" onClick={() => setSelecionados([])}>Limpar seleção</button>
         </div>
       )}

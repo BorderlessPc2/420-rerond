@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Lock, Mail, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { login } from '../services/auth/authService'
+import { MSG_CONTA_INATIVADA } from '../config/platformAcesso'
 import './Login.css'
 
 export default function Login() {
@@ -19,6 +20,15 @@ export default function Login() {
       : '/dashboard'
 
   useEffect(() => {
+    const motivo = (location.state as { motivo?: string; mensagem?: string } | null)?.motivo
+    if (motivo === 'inativa') {
+      setError(
+        (location.state as { mensagem?: string }).mensagem || MSG_CONTA_INATIVADA,
+      )
+    }
+  }, [location.state])
+
+  useEffect(() => {
     if (!authLoading && user) {
       navigate(from, { replace: true })
     }
@@ -33,9 +43,20 @@ export default function Login() {
       await login(email, password)
       navigate(from, { replace: true })
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : 'Não foi possível entrar. Tente novamente.'
-      setError(message)
+      const code = err && typeof err === 'object' && 'code' in err ? String((err as { code: string }).code) : ''
+      if (code === 'auth/user-disabled') {
+        setError(MSG_CONTA_INATIVADA)
+      } else if (
+        code === 'auth/invalid-credential'
+        || code === 'auth/wrong-password'
+        || code === 'auth/user-not-found'
+        || code === 'auth/invalid-email'
+      ) {
+        setError('E-mail ou senha incorretos.')
+      } else {
+        const message = err instanceof Error ? err.message : 'Não foi possível entrar. Tente novamente.'
+        setError(message)
+      }
     } finally {
       setLoading(false)
     }

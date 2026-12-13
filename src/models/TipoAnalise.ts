@@ -234,10 +234,10 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
   },
   {
     id: 'pac',
-    nome: 'PAC (geral)',
+    nome: 'Projeto de Acesso (geral)',
     slug: 'pac',
     categoria: 'pac',
-    descricao: 'PAC genérico — prefira PAC Viabilidade ou PAC Executivo quando a fase for conhecida.',
+    descricao: 'Projeto de Acesso genérico — prefira viabilidade ou executivo quando a fase for conhecida.',
     tipoRelatorioPadrao: 'pit',
     finalidade: 'Verificar conformidade de PAC.',
     normasFontes: ['ANTT_SUROD_12_2025', 'ANTT_SUROD_111_2025', 'IPR_728_ACESSOS'],
@@ -248,7 +248,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
   },
   {
     id: 'pac-viabilidade',
-    nome: 'PAC — Viabilidade',
+    nome: 'Projeto de Acesso — Viabilidade',
     slug: 'pac-viabilidade',
     categoria: 'pac',
     descricao: 'PAC na fase de viabilidade — checklist Ecovias Capixaba (material cliente).',
@@ -275,7 +275,7 @@ export const TIPOS_ANALISE_SEED: TipoAnalise[] = [
   },
   {
     id: 'pac-executivo',
-    nome: 'PAC — Executivo',
+    nome: 'Projeto de Acesso — Executivo',
     slug: 'pac-executivo',
     categoria: 'pac',
     descricao: 'PAC executivo — checklist Capixaba/Araguaia (material cliente).',

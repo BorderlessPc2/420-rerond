@@ -3,11 +3,14 @@ import {
   atualizarPonto,
   atualizarPontoCompleto,
   atualizarPlanejamentoPonto,
+  excluirPonto,
   vincularPontoProtocolo,
   pontoStatus,
   type Ponto,
   type Protocolo,
 } from '../../services/gestaoContratos'
+import { podeEscrever } from '../../config/platformAcesso'
+import { usePlatformMember } from '../../auth/PlatformMemberProvider'
 import type { PontoInput } from '../../services/gestaoValidacao'
 import ModalGestao from './ModalGestao'
 import InputDataGestao from './InputDataGestao'
@@ -56,11 +59,14 @@ export default function PontoPainelModal({
   onNotice,
   onError,
 }: PontoPainelModalProps) {
+  const { membro, legadoSemPerfil } = usePlatformMember()
+  const podeExcluir = legadoSemPerfil || podeEscrever(membro)
   const modalTitleId = useId()
   const [tab, setTab] = useState<PontoPainelTab>(initialTab)
   const [saving, setSaving] = useState(false)
   const [saveState, setSaveState] = useState<'success' | 'error' | undefined>()
   const [feedback, setFeedback] = useState('')
+  const [confirmandoExclusao, setConfirmandoExclusao] = useState(false)
 
   const [editCodigo, setEditCodigo] = useState('')
   const [editEstado, setEditEstado] = useState('')
@@ -92,6 +98,7 @@ export default function PontoPainelModal({
     setPrevisao(ponto.previsao ?? '')
     setRealizadoEm(ponto.realizadoEm ?? '')
     setVinculoId(ponto.protocoloId ?? '')
+    setConfirmandoExclusao(false)
   }, [open, ponto, initialTab])
 
   const previewCoordenadas = useMemo(() => {
@@ -122,6 +129,21 @@ export default function PontoPainelModal({
     setFeedback(message)
     onNotice?.(message)
     onError?.('')
+  }
+
+  const removerPonto = async () => {
+    beginSave()
+    try {
+      await excluirPonto(contratoId, ponto.id)
+      await refresh()
+      finishSave(`Ponto ${ponto.codigo} excluído.`)
+      onClose()
+    } catch (err) {
+      fail(err)
+    } finally {
+      setSaving(false)
+      setConfirmandoExclusao(false)
+    }
   }
 
   const saveDados = async (event: React.FormEvent) => {
@@ -304,6 +326,25 @@ export default function PontoPainelModal({
               <button type="button" className="gestao-button-secondary" onClick={onClose}>Fechar</button>
               <SaveButton saving={saving} state={saveState} label="Salvar dados" />
             </div>
+            {podeExcluir ? (
+              confirmandoExclusao ? (
+                <div className="gestao-delete-confirm">
+                  <p>Excluir o ponto <strong>{ponto.codigo}</strong>? Esta exclusão não pode ser desfeita.</p>
+                  <div className="gestao-form-footer">
+                    <button type="button" className="gestao-button-secondary" onClick={() => setConfirmandoExclusao(false)} disabled={saving}>
+                      Cancelar
+                    </button>
+                    <button type="button" className="gestao-danger-button" onClick={() => void removerPonto()} disabled={saving}>
+                      {saving ? 'Excluindo…' : 'Excluir ponto'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" className="gestao-button-secondary gestao-list-delete" onClick={() => setConfirmandoExclusao(true)} disabled={saving}>
+                  Excluir ponto
+                </button>
+              )
+            ) : null}
             <SaveFeedback state={saveState} message={feedback} />
           </form>
         )}

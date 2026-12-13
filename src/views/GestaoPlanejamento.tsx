@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useOutletContext, useParams } from 'react-router-dom'
 import { atualizarPlanejamento, atualizarPlanejamentoPonto, pontoStatus, type Ponto } from '../services/gestaoContratos'
 import PontoIconBar from '../components/gestao/PontoIconBar'
@@ -18,6 +18,16 @@ export default function GestaoPlanejamento() {
   const [savingId, setSavingId] = useState('')
   const [saveStates, setSaveStates] = useState<Record<string, GestaoSaveState | undefined>>({})
   const [painel, setPainel] = useState<{ ponto: Ponto; tab: PontoPainelTab } | null>(null)
+  const [busca, setBusca] = useState('')
+  const termo = busca.trim().toLocaleLowerCase('pt-BR')
+  const protocolosLista = useMemo(
+    () => (termo ? protocolos.filter((item) => `${item.titulo} ${item.rodovia} ${item.concessionaria}`.toLocaleLowerCase('pt-BR').includes(termo)) : protocolos),
+    [protocolos, termo],
+  )
+  const pontosLista = useMemo(
+    () => (termo ? pontos.filter((item) => `${item.codigo} ${item.rodovia} ${item.km}`.toLocaleLowerCase('pt-BR').includes(termo)) : pontos),
+    [pontos, termo],
+  )
   const painelPonto = painel ? pontos.find((item) => item.id === painel.ponto.id) ?? painel.ponto : null
 
   const openPainel = (ponto: Ponto, tab: PontoPainelTab) => {
@@ -58,6 +68,10 @@ export default function GestaoPlanejamento() {
           <h2>Planejamento</h2>
           <p>Grave a previsão e a realização. Use os ícones do ponto para situação e demais dados.</p>
         </div>
+        <label className="gestao-contracts-search">
+          Buscar
+          <input type="search" value={busca} placeholder="Protocolo ou código do ponto" onChange={(event) => setBusca(event.target.value)} />
+        </label>
       </div>
       {error && <p className="gestao-error" role="alert">{error}</p>}
       {notice && <p className="gestao-success" role="status">{notice}</p>}
@@ -75,11 +89,11 @@ export default function GestaoPlanejamento() {
       />
 
       <h3>
-        Protocolos <span className="gestao-count">{protocolos.length}</span>
+        Protocolos <span className="gestao-count">{protocolosLista.length}</span>
       </h3>
-      {protocolos.length ? (
+      {protocolosLista.length ? (
         <ul className="gestao-planning-list">
-          {protocolos.map((item) => (
+          {protocolosLista.map((item) => (
             <li key={item.id}>
               <div>
                 <strong>{item.titulo}</strong>
@@ -103,15 +117,15 @@ export default function GestaoPlanejamento() {
           ))}
         </ul>
       ) : (
-        <p className="gestao-empty">Nenhum protocolo neste recorte.</p>
+        <p className="gestao-empty">{termo ? `Nenhum resultado para “${busca.trim()}”.` : 'Nenhum protocolo neste recorte.'}</p>
       )}
 
       <h3>
-        Pontos <span className="gestao-count">{pontos.length}</span>
+        Pontos <span className="gestao-count">{pontosLista.length}</span>
       </h3>
-      {pontos.length ? (
+      {pontosLista.length ? (
         <ul className="gestao-planning-list">
-          {pontos.map((item) => {
+          {pontosLista.map((item) => {
             const proc = protocolos.find((p) => p.id === item.protocoloId)
             const situacao = pontoStatus(item, proc)
             return (
@@ -145,7 +159,7 @@ export default function GestaoPlanejamento() {
           })}
         </ul>
       ) : (
-        <p className="gestao-empty">Nenhum ponto neste recorte.</p>
+        <p className="gestao-empty">{termo ? `Nenhum resultado para “${busca.trim()}”.` : 'Nenhum ponto neste recorte.'}</p>
       )}
     </section>
   )

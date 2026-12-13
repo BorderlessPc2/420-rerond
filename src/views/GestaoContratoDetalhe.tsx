@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore'
 import { db } from '../lib/firebase'
@@ -70,20 +70,26 @@ export default function GestaoContratoDetalhe() {
 
   useEffect(() => {
     setLoading(true)
-    void refresh()
+    const vistos = { contrato: false, protocolos: false, pontos: false }
+    const pronto = (chave: keyof typeof vistos) => {
+      vistos[chave] = true
+      if (vistos.contrato && vistos.protocolos && vistos.pontos) setLoading(false)
+    }
     const unsubscribeContrato = onSnapshot(doc(db, 'gestaoContratos', contratoId), (snapshot) => {
-      if (!snapshot.exists()) { setContrato(null); setError('Contrato não encontrado.'); return }
+      if (!snapshot.exists()) { setContrato(null); setError('Contrato não encontrado.'); pronto('contrato'); return }
       setContrato({ id: snapshot.id, ...snapshot.data() } as Contrato)
       setError('')
-    }, (err) => setError(err.message || 'Erro ao atualizar contrato.'))
+      pronto('contrato')
+    }, (err) => { setError(err.message || 'Erro ao atualizar contrato.'); pronto('contrato') })
     const subscribeCollection = <T extends { id: string }>(name: 'gestaoProtocolos' | 'gestaoPontos', setData: (items: T[]) => void) =>
       onSnapshot(query(collection(db, name), where('contratoId', '==', contratoId)), (snapshot) => {
         setData(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as T)))
-      }, (err) => setError(err.message || 'Erro ao atualizar dados do contrato.'))
+        pronto(name === 'gestaoProtocolos' ? 'protocolos' : 'pontos')
+      }, (err) => { setError(err.message || 'Erro ao atualizar dados do contrato.'); pronto(name === 'gestaoProtocolos' ? 'protocolos' : 'pontos') })
     const unsubscribeProtocolos = subscribeCollection<Protocolo>('gestaoProtocolos', setProtocolos)
     const unsubscribePontos = subscribeCollection<Ponto>('gestaoPontos', setPontos)
     return () => { unsubscribeContrato(); unsubscribeProtocolos(); unsubscribePontos() }
-  }, [contratoId, refresh])
+  }, [contratoId])
   useEffect(() => { setBuscaDraft(busca ?? '') }, [busca])
   useEffect(() => {
     if (buscaDraft === (busca ?? '')) return
@@ -210,7 +216,9 @@ export default function GestaoContratoDetalhe() {
     />
 <section className="gestao-dashboard-map"><div className="gestao-section-head"><div><span className="gestao-eyebrow">Visão territorial</span><h2>Mapa operacional</h2><p>{protocoloMapa ? `Pontos de ${protocoloMapa.titulo}.` : 'Clique em um protocolo para ver os pontos dele.'}</p></div><div className="gestao-actions">{protocoloMapa && <button type="button" className="gestao-button-secondary" onClick={() => setProtocoloNoMapa(null)}>Voltar aos protocolos</button>}<Link className="gestao-button-secondary" to={{ pathname: `${base}/mapa`, search: searchParams.toString() }}>Abrir mapa completo ↗</Link></div></div><div className="gestao-map-preview">{protocoloMapa ? <MapaLeaflet pontos={pontosDoProtocoloMapa} protocolos={[protocoloMapa]} onSelectPoint={(ponto) => { const next = new URLSearchParams(searchParams); next.set('ponto', ponto.id); navigate({ pathname: `${base}/mapa`, search: next.toString() }) }} height={380} fitBoundsOnChange /> : <MapaLeaflet pontos={filtrado.pontos} protocolos={filtrado.protocolos} camada="protocolos" onSelectPoint={() => undefined} onSelectProtocolo={abrirProtocoloNoMapa} height={380} fitBoundsOnChange />}</div>{protocoloMapa && <p className="gestao-map-note" role="status">{pontosDoProtocoloMapa.length} {pontosDoProtocoloMapa.length === 1 ? 'ponto' : 'pontos'} em {protocoloMapa.titulo}. <Link to={`/gestao-contratos/${contratoId}/protocolos/${protocoloMapa.id}`}>Abrir protocolo ↗</Link></p>}</section>
     </>}
-    <Outlet context={{ contrato, protocolos: filtrado.protocolos, pontos: filtrado.pontos, loading, refresh } satisfies GestaoContext} />
+    <Suspense fallback={<GestaoLoadingSkeleton variant="lista" label="Carregando seção" />}>
+      <Outlet context={{ contrato, protocolos: filtrado.protocolos, pontos: filtrado.pontos, loading, refresh } satisfies GestaoContext} />
+    </Suspense>
   </div>
 }
 export function GestaoVisaoGeral() {

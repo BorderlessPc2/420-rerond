@@ -320,6 +320,7 @@ export default function AdminAcessos() {
       if (confirmacaoLista.tipo === 'excluir') {
         await excluirPlatformMembro(confirmacaoLista.membro.uid)
         setNotice('Conta excluída.')
+        fecharFormulario()
       } else {
         const enviado = await reenviarConvitePlatformMembro(confirmacaoLista.membro.uid)
         setNotice(enviado ? 'Convite reenviado.' : 'O e-mail não saiu. Tente de novo em instantes.')
@@ -575,6 +576,31 @@ export default function AdminAcessos() {
               <button type="button" className="admin-acessos-cancelar" onClick={pedirFechar}>
                 Cancelar
               </button>
+              {editandoUid && user?.uid !== editandoUid && form.role !== 'super_admin' ? (
+                <button
+                  type="button"
+                  className="admin-acessos-descartar"
+                  disabled={saving}
+                  onClick={() => {
+                    setError('')
+                    setFormAberto(false)
+                    setConfirmacaoLista({
+                      tipo: 'excluir',
+                      membro: {
+                        uid: editandoUid,
+                        email: form.email,
+                        displayName: form.displayName,
+                        role: form.role,
+                        modulos: form.modulos,
+                        gestaoContratoIds: form.gestaoContratoIds,
+                        ativo: form.ativo,
+                      },
+                    })
+                  }}
+                >
+                  Excluir conta
+                </button>
+              ) : null}
               <button type="submit" disabled={saving || emailEmUso}>
                 {saving ? 'Salvando…' : editandoUid ? 'Salvar alterações' : 'Salvar acesso'}
               </button>
@@ -638,8 +664,11 @@ export default function AdminAcessos() {
                   {user?.uid !== m.uid && m.role !== 'super_admin' ? (
                     <button
                       type="button"
-                      className="admin-acessos-edit"
-                      onClick={() => setConfirmacaoLista({ tipo: 'excluir', membro: m })}
+                      className="admin-acessos-edit admin-acessos-excluir"
+                      onClick={() => {
+                        setError('')
+                        setConfirmacaoLista({ tipo: 'excluir', membro: m })
+                      }}
                       disabled={saving}
                     >
                       Excluir
@@ -673,6 +702,7 @@ export default function AdminAcessos() {
               <strong>{confirmacaoLista.membro.displayName}</strong>
               <span>{confirmacaoLista.membro.email}</span>
             </p>
+            {error ? <p className="admin-acessos-campo-erro" role="alert">{error}</p> : null}
             <button
               type="button"
               className="admin-acessos-cancelar"

@@ -18,7 +18,7 @@ const REGRAS: Regra[] = [
   { codigo: 'PROPRIEDADE', padroes: [/propriedade|v[ií]nculo|vinculo|matr[ií]cula/i] },
   { codigo: 'GEOMETRICO', padroes: [/geom[eé]tric/i] },
   { codigo: 'PLANTA_SITUACAO', padroes: [/planta[_\s-]*de[_\s-]*situa|situa[cç][aã]o/i] },
-  { codigo: 'AUXILIARES', padroes: [/perfil|gabarito|visibilidade/i] },
+  { codigo: 'AUXILIARES', padroes: [/gabarito|visibilidade/i] },
   { codigo: 'TOPOGRAFIA', padroes: [/topograf/i] },
   { codigo: 'TERRAPLENAGEM', padroes: [/terraplen/i] },
   { codigo: 'PAVIMENTACAO', padroes: [/paviment/i] },

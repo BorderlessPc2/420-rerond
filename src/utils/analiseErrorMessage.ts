@@ -54,6 +54,10 @@ export function humanizeAnaliseErrorMessage(raw: string | null | undefined): str
     )
   }
 
+  if (lower.includes('servertimestamp') && lower.includes('array')) {
+    return 'A fila de análise não aceitou o pedido. Atualize a página e tente reanalisar de novo na mesma solicitação.'
+  }
+
   if (lower.includes('pdf') && (lower.includes('omit') || lower.includes('limite'))) {
     return (
       `${text} ` +

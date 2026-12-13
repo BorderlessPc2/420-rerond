@@ -207,7 +207,7 @@ export const TIPOS_ANALISE_SEED: TipoAnaliseSeed[] = [
   },
   {
     id: 'pac',
-    nome: 'PAC (geral)',
+    nome: 'Projeto de Acesso (geral)',
     slug: 'pac',
     categoria: 'pac',
     descricao: 'PAC genérico — prefira PAC Viabilidade ou PAC Executivo quando a fase for conhecida.',
@@ -220,7 +220,7 @@ export const TIPOS_ANALISE_SEED: TipoAnaliseSeed[] = [
   },
   {
     id: 'pac-viabilidade',
-    nome: 'PAC — Viabilidade',
+    nome: 'Projeto de Acesso — Viabilidade',
     slug: 'pac-viabilidade',
     categoria: 'pac',
     descricao: 'PAC na fase de viabilidade — checklist Ecovias Capixaba (material cliente).',
@@ -245,7 +245,7 @@ export const TIPOS_ANALISE_SEED: TipoAnaliseSeed[] = [
   },
   {
     id: 'pac-executivo',
-    nome: 'PAC — Executivo',
+    nome: 'Projeto de Acesso — Executivo',
     slug: 'pac-executivo',
     categoria: 'pac',
     descricao: 'PAC executivo — checklist Capixaba/Araguaia (material cliente).',

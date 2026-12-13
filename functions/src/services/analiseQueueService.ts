@@ -1,4 +1,4 @@
-import { FieldValue, type Firestore, getFirestore, type Transaction } from "firebase-admin/firestore";
+import { FieldValue, Timestamp, type Firestore, getFirestore, type Transaction } from "firebase-admin/firestore";
 import { sanitizeForFirestore } from "./firestoreSanitizer";
 import { JOB_LIMITS, isJobStale } from "./analysisPolicy";
 import type { EscopoAnalisePrompt } from "../config/prompts";
@@ -345,7 +345,7 @@ export async function enqueueOrStartAnalise(params: {
     promptCustomizado: params.promptCustomizado ?? null,
     tiposProjetoPraComparar: params.tiposProjetoPraComparar,
     escopoAnalise: params.escopoAnalise,
-    enqueuedAt: FieldValue.serverTimestamp(),
+    enqueuedAt: Timestamp.now(),
   };
 
   items.push(newItem);

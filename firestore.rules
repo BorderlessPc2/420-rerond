@@ -250,6 +250,12 @@ service cloud.firestore {
         || (platformAtivo() && mod in platformDados().modulos);
     }
 
+    function platformLeCadastroAnalise() {
+      return platformModulo('configuracoes')
+        || platformModulo('nova_solicitacao')
+        || platformModulo('solicitacoes');
+    }
+
     function platformGestaoContrato(contratoId) {
       return platformLegado()
         || platformElevado()
@@ -278,18 +284,18 @@ service cloud.firestore {
       allow write: if request.auth != null && platformModulo('solicitacoes') && platformPodeEscrever();
 
       match /relatoriosPdf/{reportId} {
-        allow read: if request.auth != null;
-        allow write: if request.auth != null && platformPodeEscrever();
+        allow read: if request.auth != null && platformModulo('solicitacoes');
+        allow write: if request.auth != null && platformModulo('solicitacoes') && platformPodeEscrever();
       }
 
       match /analiseJobs/{jobId} {
-        allow read: if request.auth != null;
+        allow read: if request.auth != null && platformModulo('solicitacoes');
         allow write: if false;
       }
     }
 
     match /concessionarias/{concessionariaId} {
-      allow read: if request.auth != null && platformModulo('configuracoes');
+      allow read: if request.auth != null && platformLeCadastroAnalise();
       allow create, update: if request.auth != null && platformModulo('configuracoes') && platformPodeEscrever();
       allow delete: if false;
     }
@@ -413,7 +419,7 @@ service cloud.firestore {
     }
 
     match /tiposAnalise/{tipoId} {
-      allow read: if request.auth != null && platformModulo('configuracoes');
+      allow read: if request.auth != null && platformLeCadastroAnalise();
       allow create, update: if request.auth != null && platformModulo('configuracoes') && platformPodeEscrever();
       allow delete: if false;
     }
@@ -435,7 +441,7 @@ service cloud.firestore {
     }
 
     match /solicitacoes/{solicitacaoId}/analiseVersoes/{versaoId} {
-      allow read: if request.auth != null;
+      allow read: if request.auth != null && platformModulo('solicitacoes');
       allow write: if false;
     }
 

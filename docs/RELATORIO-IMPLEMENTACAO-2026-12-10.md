@@ -1,83 +1,71 @@
 # Relatório de implementação — 10/12/2026
 
-Documento interno do que entrou no produto hoje, a partir do WhatsApp (domínio / e-mail / excluir) e da auditoria das duas fases da spec de 08/12. Specs: `docs/superpowers/specs/2026-12-10-dominio-baseinfra-convite-e-exclusao-design.md` e `docs/superpowers/specs/2026-12-10-gaps-fases-meet-e-convite-design.md`.
+O que o produto passou a fazer neste dia, no site **https://base-infra.web.app** (projeto Firebase `rerond-c747b`, branch `feat/feedback-meet-analise-acesso`, commit `455ac7d`). A URL antiga `https://rerond-c747b.web.app` continua no ar com o mesmo app.
 
-**URL oficial:** https://base-infra.web.app  
-**URL antiga (continua no ar):** https://rerond-c747b.web.app  
-**Projeto Firebase:** `rerond-c747b`  
-**Branch:** `feat/feedback-meet-analise-acesso`
+Specs: `docs/superpowers/specs/2026-12-10-dominio-baseinfra-convite-e-exclusao-design.md` e `docs/superpowers/specs/2026-12-10-gaps-fases-meet-e-convite-design.md`.
 
 ---
 
-## O que o cliente pedia e o que o produto faz agora
+## Pedido (WhatsApp) × produto
 
-| Recado | Antes de hoje | Depois |
-| --- | --- | --- |
-| O link ainda parece Rerond | Site `base-infra` existia, mas o Auth e o bundle usavam `rerond-c747b.firebaseapp.com`. | O app publicado usa `authDomain` `base-infra.web.app`. O Renan manda https://base-infra.web.app. |
-| Não chega e-mail para criar senha | Criar conta só mostrava senha para copiar. Nada disparava e-mail. `emailVerified` vinha `true`. | Criar conta pede ao Firebase o e-mail de definir senha. Modal **Convite enviado**. Se o e-mail falhar, volta o copiar senha. Dá para **Reenviar convite**. |
-| Não dá para excluir a conta que falhou | Só inativar. O mesmo e-mail não podia ser criado de novo. | **Excluir** apaga Auth + perfil. O mesmo e-mail pode ser convidado de novo. Não apaga a própria sessão nem super admin. |
+| Pedido | Situação |
+| --- | --- |
+| O endereço ainda parece Rerond | Login e Auth usam `base-infra.web.app`. Título da aba: **Base Infra**. |
+| Não chega e-mail para criar senha | Criar conta dispara e-mail de definir senha. Tela **Convite enviado**. Se o e-mail falhar, o admin copia a senha e pode **Reenviar convite**. |
+| Não dá para apagar a conta que falhou | **Excluir** remove Auth e o perfil. O mesmo e-mail pode ser convidado de novo. Não apaga a própria conta nem super administrador. |
+| Libero um contrato e ele não aparece / *Missing or insufficient permissions* | Quem só vê contratos marcados não pode listar a coleção inteira. A lista agora busca só esses IDs. Com um contrato, abre direto nele. |
+| Não consigo excluir um ponto | Não havia exclusão na tela. Em **Pontos**: abrir o ponto → **Excluir ponto**, ou marcar vários → **Excluir selecionados**. |
 
-A fase 1 de 08/12 (capa, ficha, leitura, host, progresso, upload no Ensinar) já estava no código; hoje as **rules, functions e hosting** dela passaram a valer em produção também.
-
----
-
-## Entregas de código
-
-### Acessos e convite
-
-- Callable `adminPlatformMembro`: `create` com `emailVerified: false`, OOB `PASSWORD_RESET` (`functions/src/services/conviteSenha.ts`, continue `https://base-infra.web.app/login`), `reenviarConvite`, `excluir`.
-- Edição de **somente leitura** grava os módulos/contratos do formulário (`listasEfetivas`).
-- `/admin/acessos`: convite, reenviar, excluir com confirmação.
-
-### Análise por volumes (o que a fase 2 ainda não tinha na tela)
-
-- Tabela SUROD Art. 8º (`src/config/surodCodigos.ts`). Código no nome preenche o tipo e some o select; código de outro volume é recusado.
-- Volumes no tipo de análise (seed + tela em Configurações).
-- Na ficha e em Editar: enviar por volume, **Analisar este volume**, **Gerar ficha parcial**, **Compatibilizar**.
-- Compatibilização usa fichas, checklist e trechos do índice (arquivo/página).
-
-### Produção
-
-No projeto `rerond-c747b`, no mesmo dia:
-
-1. `firestore.rules`, `storage.rules`, Cloud Functions  
-2. Hosting dos dois sites, build com `VITE_FIREBASE_AUTH_DOMAIN=base-infra.web.app`
-
-Login em https://base-infra.web.app abre com título **Base Infra**.
+A fase 1 do meet de 08/12 (capa da solicitação, ficha, papel somente leitura, progresso do job, upload no Ensinar, site Baseinfra) já estava no código; neste dia isso e a fase 2 (volumes) foram publicados juntos.
 
 ---
 
-## Console Authentication — adiado de propósito
+## O que entrou na tela
 
-**Não foi alterado hoje.** Templates de e-mail e Action URL continuam os do Firebase até o Lorenzo mudar no console.
+**Acessos** (`/admin/acessos`): convite, reenviar, excluir com confirmação. Somente leitura grava os módulos e contratos marcados no formulário.
 
-Isso **não quebra** o projeto:
-
-- Login, Firestore, Storage, functions, ficha, volumes e exclusão de conta não passam pelo template de e-mail.
-- `base-infra.web.app` já está nos authorized domains. O SDK usa esse host; a sessão funciona sem mudar o template.
-- Se o envio do convite falhar, a conta **não** é desfeita: o administrador copia a senha provisória, reenvia o convite ou exclui e cria de novo.
-- Quando o e-mail sair com o handler antigo (`*.firebaseapp.com`), a pessoa ainda define a senha no Firebase; o `continueUrl` aponta para `/login` em base-infra. Depois de entrar, o app é o de sempre.
-
-O que fica pendente, só de branding do e-mail: em Authentication → Templates, nome **Baseinfra** e handler `https://base-infra.web.app/__/auth/action`. Passo registrado em `docs/RELATORIO-DOMINIO-CONVITE-EXCLUSAO-2026-12-10.md`. Fazer quando der; até lá o produto segue no ar.
+**Análise por volume:** tipos **Projeto de Acesso** (viabilidade e executivo) e ocupação (POC), com volumes no cadastro (Configurações). PAC neste produto é Projeto de Acesso à rodovia — não tem relação com saúde. Código SUROD no nome do arquivo preenche o tipo documental e esconde o select; código de outro volume é recusado. Na ficha e em Editar: enviar por volume, analisar aquele volume, gerar ficha parcial, depois compatibilizar (fichas + trechos do índice).
 
 ---
 
-## Fora desta entrega (igual às specs)
+## O que não ficou no primeiro publish (e já foi corrigido)
 
-- Comprar domínio, renomear o project id, SMTP próprio.
-- Cliente PAX como somente leitura (continua membro e pode editar).
-- Troca de modelo de IA, hub Ensinar, Midialand / resto do meet depois dos 30 minutos.
+Dois problemas apareceram na hora de mostrar o cliente — o relatório original os omitia ou descrevia como se já funcionassem:
+
+1. **Excluir não aparecia no site.** A function existia, mas o hosting tinha um `dist` antigo, sem o botão. Foi feito build de novo e republicado o hosting. Também há **Excluir conta** dentro de Editar. Hard refresh em `/admin/acessos`.
+2. **Reanalisar com IA falhava** se já havia outra análise na fila: o Firestore recusa `serverTimestamp()` dentro de array (`items.0.enqueuedAt`). A fila agora grava data normal. Functions republicadas. Dá para reanalisar de novo na mesma solicitação.
+3. **Contrato liberado não aparecia.** A tela pedia todos os contratos; a regra recusava quem só tem um (ou alguns). Lista por ID + abertura automática quando há um só. Hosting republicado.
+4. **Ponto não dava para excluir.** Faltava o botão (a regra já permitia). Painel do ponto e exclusão em lote na lista. Hosting republicado.
 
 ---
 
-## Como conferir
+## Console Authentication — ainda não feito
 
-1. Abrir https://base-infra.web.app — aba Base Infra, login.
+Templates de e-mail e Action URL **não** foram alterados. Isso não derruba login nem o restante do app (`base-infra.web.app` já está nos authorized domains). Se o convite falhar, o admin copia senha, reenvia ou exclui.
+
+Quando for a hora: Authentication → Templates, nome **Baseinfra**, Action URL `https://base-infra.web.app/__/auth/action`. Detalhe em `docs/RELATORIO-DOMINIO-CONVITE-EXCLUSAO-2026-12-10.md`.
+
+---
+
+## Fora desta entrega
+
+Domínio pago, renomear o project id, SMTP próprio, PAX como somente leitura (continua membro), troca de modelo de IA, hub Ensinar, Midialand / resto do meet depois dos 30 minutos.
+
+---
+
+## Como conferir agora
+
+Checklist operacional (obra na rodovia / faixa de domínio — **não** há paciente, prontuário nem fluxo clínico):
+
+1. https://base-infra.web.app (Ctrl+F5) — aba Base Infra, login.
 2. Acessos: criar conta (modal de convite), reenviar, excluir uma conta de teste (não a própria).
-3. Nova solicitação PAC Viabilidade: dois volumes; arquivo com ART no nome no Vol. I sem select; o mesmo no Vol. II recusado.
-4. Na ficha: analisar um volume, gerar parcial, só então compatibilizar.
-5. Configurações → tipo PAC Viabilidade: volumes editáveis.
+3. Nova solicitação → tipo **Projeto de Acesso — Viabilidade**: dois volumes; arquivo com ART no nome no Vol. I some o select; o mesmo arquivo no Vol. II é recusado.
+4. Na ficha: analisar um volume, gerar ficha parcial, só então compatibilizar.
+5. Configurações → esse mesmo tipo: volumes editáveis.
+6. Reanalisar com IA numa solicitação que já tem análise — não deve mais aparecer erro de fila.
+7. Conta só com um contrato em Gestão: entra no contrato, sem o erro de permissão.
+8. Pontos: excluir um no painel; excluir vários pela seleção.
 
 ---
 
-*Borderless / Baseinfra — 10/12/2026.*
+*Borderless / Baseinfra — 10/12/2026 (revisado no mesmo dia após o teste com o cliente).*

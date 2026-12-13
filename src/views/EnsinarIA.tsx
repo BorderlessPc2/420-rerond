@@ -87,6 +87,7 @@ export default function EnsinarIA() {
   const [filtroTipo, setFiltroTipo] = useState('')
   const [filtroStatus, setFiltroStatus] = useState<GoldenCaseValidacaoStatus | ''>('')
   const [busca, setBusca] = useState('')
+  const [buscaFeedback, setBuscaFeedback] = useState('')
   const [selecionado, setSelecionado] = useState<GoldenCase | null>(null)
 
   const [wizardStep, setWizardStep] = useState<WizardStep>(1)
@@ -1018,13 +1019,20 @@ export default function EnsinarIA() {
 
             <div className="ensinar-ia-feedback-queue">
               <h3>Fila de validação</h3>
+              <label>
+                Buscar correção
+                <input type="search" value={buscaFeedback} placeholder="Regra ou texto" onChange={(event) => setBuscaFeedback(event.target.value)} />
+              </label>
               {feedbacks.length === 0 ? (
                 <div className="ensinar-ia-empty compact">
                   <p>Nenhuma correção pontual ainda.</p>
                 </div>
               ) : (
                 <ul className="ensinar-ia-list">
-                  {feedbacks.map((item) => (
+                  {feedbacks.filter((item) => {
+                    const termo = buscaFeedback.trim().toLocaleLowerCase('pt-BR')
+                    return !termo || `${item.regraOuItem} ${item.original} ${item.status}`.toLocaleLowerCase('pt-BR').includes(termo)
+                  }).map((item) => (
                     <li key={item.id}>
                       <div className="ensinar-ia-list-head">
                         <span className={`ensinar-ia-badge status-${item.status}`}>

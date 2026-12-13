@@ -24,6 +24,7 @@ export type AnaliseTelemetry = {
     pdfsSkipped: number;
     totalSelectedBytes: number;
     skippedReasons: Record<string, number>;
+    cacheHits?: number;
   };
   failedStage?: PipelineStage | string | null;
   errorCode?: string | null;

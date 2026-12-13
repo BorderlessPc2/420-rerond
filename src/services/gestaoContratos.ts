@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteField, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, updateDoc, where, writeBatch, type WriteBatch } from 'firebase/firestore'
+import { addDoc, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, updateDoc, where, writeBatch, type WriteBatch } from 'firebase/firestore'
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { auth, db, storage } from '../lib/firebase'
 import { validarInputPonto, validarInputProtocolo, validarInputContrato, type ContratoInput, type PontoInput, type ProtocoloInput } from './gestaoValidacao'
@@ -113,7 +113,16 @@ const scoped = async <T extends { id: string; contratoId: string }>(name: string
 
 export const getContratoCascadeCollections = () => ['gestaoContratos', 'gestaoProtocolos', 'gestaoPontos', 'gestaoMovimentos'] as const
 
-export const listContratos = () => rows<Contrato>('gestaoContratos')
+export const listContratos = async (ids?: string[]) => {
+  if (ids) {
+    const unique = [...new Set(ids.map((id) => String(id).trim()).filter(Boolean))]
+    const snaps = await Promise.all(unique.map((id) => getDoc(doc(db, 'gestaoContratos', id))))
+    return snaps
+      .filter((snap) => snap.exists())
+      .map((snap) => ({ id: snap.id, ...snap.data() }) as Contrato)
+  }
+  return rows<Contrato>('gestaoContratos')
+}
 export const getContrato = async (id: string) => {
   const snap = await getDoc(doc(db, 'gestaoContratos', id))
   return snap.exists() ? ({ id: snap.id, ...snap.data() } as Contrato) : null
@@ -362,6 +371,31 @@ export const criarProtocoloComPontos = async (contratoId: string, input: Protoco
   await batch.commit()
   return protocoloRef.id
 }
+export const excluirPonto = async (contratoId: string, id: string) => {
+  const snap = await getDoc(doc(db, 'gestaoPontos', id))
+  if (!snap.exists() || snap.data().contratoId !== contratoId) {
+    throw new Error('Ponto não encontrado neste contrato.')
+  }
+  await deleteDoc(snap.ref)
+}
+
+export const excluirPontos = async (contratoId: string, ids: string[]) => {
+  const unique = [...new Set(ids.filter(Boolean))]
+  if (!unique.length) return
+  for (let index = 0; index < unique.length; index += 450) {
+    const slice = unique.slice(index, index + 450)
+    const snaps = await Promise.all(slice.map((id) => getDoc(doc(db, 'gestaoPontos', id))))
+    const batch = writeBatch(db)
+    for (const snap of snaps) {
+      if (!snap.exists() || snap.data().contratoId !== contratoId) {
+        throw new Error('Ponto não encontrado neste contrato.')
+      }
+      batch.delete(snap.ref)
+    }
+    await batch.commit()
+  }
+}
+
 export const atualizarPonto = async (contratoId: string, id: string, patch: Partial<Pick<Ponto, 'latitude' | 'longitude' | 'precisao' | 'previsao' | 'realizadoEm' | 'resultado'>>) => {
   const snap = await getDoc(doc(db, 'gestaoPontos', id))
   if (!snap.exists() || snap.data().contratoId !== contratoId) throw new Error('Ponto não encontrado neste contrato.')

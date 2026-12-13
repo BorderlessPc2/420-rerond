@@ -12,21 +12,21 @@ export default function Layout() {
   const location = useLocation()
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { membro, legadoSemPerfil, loading: loadingMembro } = usePlatformMember()
+  const { membro, legadoSemPerfil, erroPerfil, loading: loadingMembro } = usePlatformMember()
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
 
   useEffect(() => {
-    if (loadingMembro || location.pathname === '/acesso-negado') return
+    if (loadingMembro || erroPerfil || location.pathname === '/acesso-negado') return
     const modulo = moduloParaPathname(location.pathname)
     if (!modulo) return
     if (legadoSemPerfil || temModulo(membro, modulo, user?.email)) return
     navigate('/acesso-negado', { replace: true, state: { from: location.pathname } })
-  }, [location.pathname, membro, legadoSemPerfil, loadingMembro, navigate, user?.email])
+  }, [location.pathname, membro, legadoSemPerfil, erroPerfil, loadingMembro, navigate, user?.email])
 
   const show = (modulo: Parameters<typeof temModulo>[1]) =>
-    legadoSemPerfil || temModulo(membro, modulo, user?.email)
-  const showAdmin = podeGerirMembros(membro, user?.email ?? null)
-  const escreve = podeEscrever(membro)
+    !loadingMembro && !erroPerfil && (legadoSemPerfil || temModulo(membro, modulo, user?.email))
+  const showAdmin = !loadingMembro && !erroPerfil && podeGerirMembros(membro, user?.email ?? null)
+  const escreve = legadoSemPerfil || podeEscrever(membro)
 
   const handleLogout = async () => {
     await logout()
@@ -61,6 +61,14 @@ export default function Layout() {
           <img src="/logo420.png" alt="Baseinfra" className="sidebar-logo" />
         </div>
         <nav className="sidebar-nav">
+          {loadingMembro && (
+            <div className="nav-skeleton" aria-hidden="true">
+              {Array.from({ length: 6 }, (_, index) => <span key={index} />)}
+            </div>
+          )}
+          {erroPerfil && (
+            <p className="nav-perfil-erro" role="alert">Não foi possível carregar seu acesso.</p>
+          )}
           {show('dashboard') && (
             <Link
               to="/dashboard"
@@ -178,7 +186,11 @@ export default function Layout() {
         </nav>
       </aside>
       <main className="main-content">
-        <Outlet />
+        {erroPerfil ? (
+          <p role="alert" style={{ padding: '2rem' }}>Não foi possível carregar seu acesso. Atualize a página ou entre de novo.</p>
+        ) : (
+          <Outlet />
+        )}
       </main>
     </div>
   )

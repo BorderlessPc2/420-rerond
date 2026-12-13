@@ -10,6 +10,8 @@ export type RequisitoChecklist = {
 
 /** Regras transversais de assertividade (gabarito ≠ parâmetro + anti-padrões dos testes do cliente). */
 export const ORIENTACAO_ASSERTIVIDADE = `
+DOMÍNIO: Baseinfra / concessão rodoviária. PAC = Projeto de Acesso à rodovia. PROIBIDO checklist de saúde (paciente, prontuário, clínica).
+
 REGRAS DE ASSERTIVIDADE (obrigatórias):
 - Gabaritos/exemplos NÃO definem valores-padrão (km, larguras, prazos, velocidades). Identifique parâmetros no processo atual.
 - Apontar somente inconsistência real, ausência necessária, incompatibilidade entre documentos ou não atendimento a critério aplicável.

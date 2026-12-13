@@ -24,6 +24,18 @@ describe('classificarArquivo', () => {
     if (classe.status === 'unico') expect(classe.codigo).toBe('REQUERIMENTO')
   })
 
+  it('pede escolha quando o nome casa mais de um código', () => {
+    const classe = classificarArquivo('planta memorial acesso.pdf', volumes, 'vol-1')
+    expect(classe.status).toBe('ambiguo')
+    if (classe.status === 'ambiguo') {
+      expect(classe.opcoes.map((item) => item.codigo).sort()).toEqual(['MEMORIAL', 'PLANTA'])
+    }
+  })
+
+  it('não trata perfil sozinho como desenho auxiliar', () => {
+    expect(classificarArquivo('perfil-longitudinal.pdf', volumes, 'vol-1').status).not.toBe('ambiguo')
+  })
+
   it('pede escolha quando o nome não tem código', () => {
     expect(classificarArquivo('documento-final.pdf', volumes, 'vol-1').status).toBe('desconhecido')
   })

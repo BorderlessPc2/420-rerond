@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  consultaContratosGestao,
   gestaoContratoVisivel,
   podeEscrever,
   podeGerirMembros,
@@ -35,5 +36,27 @@ describe('platformAcesso', () => {
 
   it('bootstrap email pode gerir sem doc', () => {
     expect(podeGerirMembros(null, 'borderlessrerond@gmail.com')).toBe(true)
+  })
+
+  it('conta inativa não herda acesso total nem módulo', () => {
+    const inativa: PlatformMembro = { ...estagiaria, ativo: false }
+    expect(podeEscrever(inativa)).toBe(false)
+    expect(podeEscrever(null)).toBe(false)
+    expect(temModulo(inativa, 'gestao_contratos')).toBe(false)
+    expect(temModulo(null, 'dashboard')).toBe(false)
+    expect(gestaoContratoVisivel(inativa, 'contrato-pax')).toBe(false)
+    expect(rotaInicialMembro(inativa)).toBe('/login')
+  })
+
+  it('membro com um contrato consulta só esse id', () => {
+    expect(consultaContratosGestao(estagiaria, false)).toEqual({
+      todos: false,
+      ids: ['contrato-pax'],
+    })
+    expect(consultaContratosGestao({ ...estagiaria, role: 'admin' }, false)).toEqual({
+      todos: true,
+      ids: [],
+    })
+    expect(consultaContratosGestao(null, true)).toEqual({ todos: true, ids: [] })
   })
 })

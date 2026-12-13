@@ -27,7 +27,7 @@ import type { PontoInput } from '../services/gestaoValidacao'
 import { ContratoFormFields } from './gestaoContratoForm'
 import { contratoFromModel, contratoVazio, tituloContratoGestao } from './gestaoContratoHelpers'
 import { nomeGestao } from './gestaoUi'
-import { acessoTotalGestaoContratos, gestaoContratoVisivel } from '../config/platformAcesso'
+import { acessoTotalGestaoContratos, consultaContratosGestao, gestaoContratoVisivel } from '../config/platformAcesso'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import SelectDropdown from '../components/ui/selectDropdown'
 import './GestaoContratos.css'
@@ -36,7 +36,7 @@ type ModoImportacaoContrato = 'nenhum' | 'planilha_completa' | 'protocolo_inicia
 
 export default function GestaoContratos() {
   const navigate = useNavigate()
-  const { membro, legadoSemPerfil } = usePlatformMember()
+  const { membro, legadoSemPerfil, loading: loadingMembro } = usePlatformMember()
   const [contratos, setContratos] = useState<Contrato[]>([])
   const [draft, setDraft] = useState<ContratoInput>(contratoVazio())
   const [error, setError] = useState('')
@@ -88,11 +88,17 @@ export default function GestaoContratos() {
       )
   }, [busca, contratosVisiveis, ordenacao])
 
-  const podeCriarContrato = legadoSemPerfil || acessoTotalGestaoContratos(membro)
+  const podeCriarContrato = !loadingMembro && (legadoSemPerfil || acessoTotalGestaoContratos(membro))
+  const consultaContratos = consultaContratosGestao(membro, legadoSemPerfil)
 
   const load = async () => {
     try {
-      setContratos(await listContratos())
+      if (!consultaContratos.todos && consultaContratos.ids.length === 0) {
+        setContratos([])
+        setError('')
+        return
+      }
+      setContratos(await listContratos(consultaContratos.todos ? undefined : consultaContratos.ids))
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar contratos.')
@@ -102,8 +108,16 @@ export default function GestaoContratos() {
   }
 
   useEffect(() => {
+    if (loadingMembro) return
     void load()
-  }, [])
+  }, [loadingMembro, legadoSemPerfil, membro?.email, membro?.role, (membro?.gestaoContratoIds ?? []).join(',')])
+
+  useEffect(() => {
+    if (loadingMembro || loading || legadoSemPerfil || acessoTotalGestaoContratos(membro)) return
+    if (consultaContratos.ids.length === 1 && contratosVisiveis.length === 1) {
+      navigate(`/gestao-contratos/${consultaContratos.ids[0]}`, { replace: true })
+    }
+  }, [loadingMembro, loading, legadoSemPerfil, membro, consultaContratos.ids, contratosVisiveis, navigate])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -498,7 +512,7 @@ export default function GestaoContratos() {
             </div>
           )}
         </div>
-        {loading ? (
+        {loading || loadingMembro ? (
           <GestaoLoadingSkeleton variant="contratos" label="Carregando contratos" />
         ) : contratosExibidos.length ? (
           <ul className="gestao-grid">

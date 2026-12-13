@@ -176,8 +176,8 @@ function serializarTimestamp(value: unknown): string | null {
 
 async function historicoUsuario(db: Firestore, uid: string, email: string) {
   const [porAlvo, porAutor, movEmail, movUid] = await Promise.all([
-    db.collection(AUDITORIA).where("alvoUid", "==", uid).limit(80).get(),
-    db.collection(AUDITORIA).where("actorUid", "==", uid).limit(80).get(),
+    db.collection(AUDITORIA).where("alvoUid", "==", uid).orderBy("criadoEm", "desc").limit(80).get(),
+    db.collection(AUDITORIA).where("actorUid", "==", uid).orderBy("criadoEm", "desc").limit(80).get(),
     db.collection("gestaoMovimentos").where("autor", "==", email).limit(40).get().catch(() => null),
     db.collection("gestaoMovimentos").where("autor", "==", uid).limit(40).get().catch(() => null),
   ]);
@@ -568,7 +568,11 @@ export async function handleAdminPlatformMembro(
     try {
       await registrarAuditoria(db, {
         tipo: "acesso_atualizado",
-        resumo: `Permissões atualizadas (perfil ${input.role})`,
+        resumo: estavaAtivo && !input.ativo
+          ? "Conta inativada"
+          : !estavaAtivo && input.ativo
+            ? "Conta reativada"
+            : `Permissões atualizadas (perfil ${input.role})`,
         alvoUid: input.uid,
         alvoEmail: input.email,
         alvoNome: input.displayName,
