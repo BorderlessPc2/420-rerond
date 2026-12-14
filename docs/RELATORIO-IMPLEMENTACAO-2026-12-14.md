@@ -5,7 +5,7 @@ Registro interno das três frentes entregues no `main` e contabilizadas como o b
 Produto: https://base-infra.web.app  
 Projeto Firebase: `rerond-c747b`  
 Branch: `main`  
-Commit de produto: `14b0187`
+Commit de produto: `0ae7bb2`
 
 Este código está no repositório. **Hosting, Cloud Functions e regras ainda não foram republicados com esta entrega.** Quem abrir o site publicado continua na versão anterior até o próximo deploy.
 
@@ -203,7 +203,7 @@ docs/prints-2026-12-14/
 | Ação | Detalhe |
 |------|---------|
 | Branch | `main` |
-| Commit de produto | `14b0187` |
+| Commit de produto | `0ae7bb2` |
 | Push | `origin/main` |
 | Hosting desta entrega | não publicado |
 | Functions desta entrega | não publicadas |
