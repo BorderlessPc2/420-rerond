@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, FileText, Plus, Building2, Users, FolderKanban, Menu, X, LogOut, Layers3, Brain, BarChart3, BriefcaseBusiness, Shield } from 'lucide-react'
+import { LayoutDashboard, FileText, Plus, Building2, Users, FolderKanban, Menu, X, LogOut, Layers3, Brain, BarChart3, BriefcaseBusiness, Shield, CircleUserRound } from 'lucide-react'
 import { logout } from '../services/auth/authService'
 import { podeEscrever, podeGerirMembros, temModulo } from '../config/platformAcesso'
 import { useAuth } from '../auth/AuthProvider'
@@ -179,6 +179,14 @@ export default function Layout() {
               <span>Acessos</span>
             </Link>
           )}
+          <Link
+            to="/perfil"
+            className={`nav-item nav-item-conta ${location.pathname === '/perfil' ? 'active' : ''}`}
+            onClick={closeMobileMenu}
+          >
+            <CircleUserRound size={20} />
+            <span>Meu perfil</span>
+          </Link>
           <button type="button" className="nav-item nav-item-button" onClick={handleLogout}>
             <LogOut size={20} />
             <span>Sair</span>

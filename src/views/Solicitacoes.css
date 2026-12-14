@@ -338,6 +338,14 @@
   overflow: hidden;
 }
 
+.solicitacao-card-progress.is-stalled .solicitacao-card-progress-head {
+  color: #8a5a00;
+}
+
+.solicitacao-card-progress.is-stalled .solicitacao-card-progress-fill {
+  background: #d18807;
+}
+
 .solicitacao-card-progress-fill {
   display: block;
   block-size: 100%;

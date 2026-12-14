@@ -5,6 +5,7 @@ import {
   MSG_EMAIL_INVALIDO,
   MSG_MODULO,
   MSG_NOME,
+  MSG_NOME_LONGO,
   MSG_SENHA,
   MSG_SUPER_ADMIN,
   MSG_UID,
@@ -15,6 +16,7 @@ import {
   MSG_EXCLUIR_PROPRIA,
   validarAtualizacao,
   validarCriacao,
+  validarNomeExibicao,
   validarSenhaNova,
 } from "./platformMembrosValidacao";
 
@@ -102,6 +104,12 @@ describe("senha e erros de auth", () => {
   it("exige senha nova entre 8 e 128", () => {
     expect(validarSenhaNova("12345678")).toBe("12345678");
     expect(() => validarSenhaNova("1234567")).toThrow(MSG_SENHA);
+  });
+
+  it("aceita o nome do perfil e recusa vazio ou longo", () => {
+    expect(validarNomeExibicao("  Ana Lima  ")).toBe("Ana Lima");
+    expect(() => validarNomeExibicao("  ")).toThrow(MSG_NOME);
+    expect(() => validarNomeExibicao("a".repeat(121))).toThrow(MSG_NOME_LONGO);
   });
 
   it("traduz códigos do Auth", () => {

@@ -84,6 +84,7 @@ export default function Solicitacoes() {
     analisandoId,
     jobError,
     overlayActive,
+    analiseParada,
     beginJob,
     attachActiveJob,
     clearJobError,
@@ -614,6 +615,7 @@ export default function Solicitacoes() {
                 ? (activeJob?.progress ?? solicitacao.analiseJobProgress ?? 0)
                 : (solicitacao.analiseJobProgress ?? 0)
               const mostraProgresso = trackingEsteCard || jobAtivoNoCard
+              const paradaNesteCard = trackingEsteCard && analiseParada
               const decisaoPendente =
                 solicitacao.analisadoPorIA
                 && solicitacao.status !== 'aprovada'
@@ -697,9 +699,9 @@ export default function Solicitacoes() {
                     )}
 
                     {mostraProgresso && (
-                      <div className="solicitacao-card-progress" aria-live="polite">
+                      <div className={`solicitacao-card-progress${paradaNesteCard ? ' is-stalled' : ''}`} aria-live="polite">
                         <div className="solicitacao-card-progress-head">
-                          <span>Análise em andamento</span>
+                          <span>{paradaNesteCard ? 'Sem avanço recente' : 'Análise em andamento'}</span>
                           <span>{Math.round(progressoCard)}%</span>
                         </div>
                         <div className="solicitacao-card-progress-track">
@@ -771,7 +773,7 @@ export default function Solicitacoes() {
                       >
                         <Sparkles size={16} aria-hidden />
                         {analisandoId === solicitacao.id
-                          ? 'Analisando…'
+                          ? (paradaNesteCard ? 'Sem avanço' : 'Analisando…')
                           : solicitacao.analiseJobStatus === 'failed'
                               || solicitacao.analiseJobStatus === 'blocked'
                               || solicitacao.analiseJobStatus === 'stale'

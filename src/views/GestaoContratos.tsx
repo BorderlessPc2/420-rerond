@@ -30,6 +30,13 @@ import { nomeGestao } from './gestaoUi'
 import { acessoTotalGestaoContratos, consultaContratosGestao, gestaoContratoVisivel } from '../config/platformAcesso'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import SelectDropdown from '../components/ui/selectDropdown'
+import GestaoCronogramaUniversal from '../components/gestao/GestaoCronogramaUniversal'
+import {
+  carregarItensCronogramaUniversal,
+  montarCronogramaUniversal,
+  type ItemCronogramaUniversal,
+  type SemanaUniversal,
+} from '../services/gestaoCronogramaUniversal'
 import './GestaoContratos.css'
 
 type ModoImportacaoContrato = 'nenhum' | 'planilha_completa' | 'protocolo_inicial'
@@ -48,6 +55,9 @@ export default function GestaoContratos() {
   const [loading, setLoading] = useState(true)
   const [busca, setBusca] = useState('')
   const [ordenacao, setOrdenacao] = useState<'nome' | 'recente'>('nome')
+  const [cronogramaCarregando, setCronogramaCarregando] = useState(true)
+  const [atrasados, setAtrasados] = useState<ItemCronogramaUniversal[]>([])
+  const [semanas, setSemanas] = useState<SemanaUniversal[]>([])
 
   const [modoImportacao, setModoImportacao] = useState<ModoImportacaoContrato>('nenhum')
   const [preview, setPreview] = useState<ImportPreview | null>(null)
@@ -95,13 +105,31 @@ export default function GestaoContratos() {
     try {
       if (!consultaContratos.todos && consultaContratos.ids.length === 0) {
         setContratos([])
+        setAtrasados([])
+        setSemanas([])
         setError('')
+        setCronogramaCarregando(false)
         return
       }
-      setContratos(await listContratos(consultaContratos.todos ? undefined : consultaContratos.ids))
+      const lista = await listContratos(consultaContratos.todos ? undefined : consultaContratos.ids)
+      setContratos(lista)
       setError('')
+      setCronogramaCarregando(true)
+      try {
+        const itens = await carregarItensCronogramaUniversal(lista)
+        const panorama = montarCronogramaUniversal(lista, itens.protocolos, itens.pontos, itens.marcos, new Date().toISOString().slice(0, 10))
+        setAtrasados(panorama.atrasados)
+        setSemanas(panorama.semanas)
+      } catch (err) {
+        setAtrasados([])
+        setSemanas([])
+        setError(err instanceof Error ? err.message : 'Erro ao montar o cronograma dos contratos.')
+      } finally {
+        setCronogramaCarregando(false)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar contratos.')
+      setCronogramaCarregando(false)
     } finally {
       setLoading(false)
     }
@@ -111,13 +139,6 @@ export default function GestaoContratos() {
     if (loadingMembro) return
     void load()
   }, [loadingMembro, legadoSemPerfil, membro?.email, membro?.role, (membro?.gestaoContratoIds ?? []).join(',')])
-
-  useEffect(() => {
-    if (loadingMembro || loading || legadoSemPerfil || acessoTotalGestaoContratos(membro)) return
-    if (consultaContratos.ids.length === 1 && contratosVisiveis.length === 1) {
-      navigate(`/gestao-contratos/${consultaContratos.ids[0]}`, { replace: true })
-    }
-  }, [loadingMembro, loading, legadoSemPerfil, membro, consultaContratos.ids, contratosVisiveis, navigate])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -476,6 +497,13 @@ export default function GestaoContratos() {
           </form>
         )}
       </ModalGestao>
+      {!loading && (
+        <GestaoCronogramaUniversal
+          atrasados={atrasados}
+          semanas={semanas}
+          carregando={cronogramaCarregando}
+        />
+      )}
       <section>
         <div className="gestao-section-head gestao-contracts-section-head">
           <div>

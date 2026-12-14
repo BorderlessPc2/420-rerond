@@ -264,6 +264,10 @@ service cloud.firestore {
             && contratoId in platformDados().gestaoContratoIds);
     }
 
+    // Leituras de protocolos, pontos, movimentos e marcos exigem o contrato no filtro
+    // (`where contratoId == id` de um contrato que platformGestaoContrato aceita).
+    // Listar a coleção inteira, ou filtrar só por protocoloId, recusa a consulta.
+
     function platformPodeGerirMembros() {
       return platformElevado()
         || (request.auth != null && request.auth.token.email == 'borderlessrerond@gmail.com');

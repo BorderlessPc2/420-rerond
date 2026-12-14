@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
 import { PlatformMemberProvider } from './auth/PlatformMemberProvider'
@@ -12,6 +12,7 @@ import GestaoLoadingSkeleton from './components/gestao/GestaoLoadingSkeleton'
 import SolicitacaoLoadingSkeleton from './components/solicitacao/SolicitacaoLoadingSkeleton'
 import { HomeScreen, LoginScreen, RegisterScreen } from './screens'
 import AnaliseJobProvider from './context/AnaliseJobProvider'
+import MeuPerfil from './views/MeuPerfil'
 import { ExigirSenhaAtualizada } from './views/TrocarSenha'
 import './App.css'
 
@@ -43,6 +44,10 @@ function pagina(node: ReactNode, fallback: ReactNode) {
 }
 
 function App() {
+  useEffect(() => {
+    document.getElementById('boot-splash')?.remove()
+  }, [])
+
   return (
     <BrowserRouter>
       <AuthProvider>
@@ -57,6 +62,7 @@ function App() {
           <Route element={<AnaliseJobProvider />}>
           <Route path="/" element={<Layout />}>
             <Route index element={<HomeRedirect />} />
+            <Route path="perfil" element={<MeuPerfil />} />
             <Route path="acesso-negado" element={<AcessoNegado />} />
             <Route path="admin/acessos" element={pagina(<AdminAcessos />, <ModuloLoadingSkeleton variant="admin" label="Carregando administração de acessos" />)} />
             <Route path="dashboard" element={pagina(<Dashboard />, <ModuloLoadingSkeleton variant="dashboard" label="Carregando dashboard" />)} />

@@ -10,14 +10,14 @@ import {
   MSG_SENHAS_DIFERENTES,
   mensagemErroAcesso,
 } from './adminAcessosForm'
-import ModuloLoadingSkeleton from '../components/loading/ModuloLoadingSkeleton'
+import SplashLoading from '../components/loading/SplashLoading'
 import './Login.css'
 import './TrocarSenha.css'
 
 export function ExigirSenhaAtualizada() {
   const { membro, loading } = usePlatformMember()
   if (loading) {
-    return <ModuloLoadingSkeleton variant="sessao" label="Carregando permissões" />
+    return <SplashLoading label="Carregando" />
   }
   if (membro?.trocarSenha) return <TrocarSenha />
   return <Outlet />
@@ -27,11 +27,18 @@ export default function TrocarSenha() {
   const { user } = useAuth()
   const { membro } = usePlatformMember()
   const navigate = useNavigate()
+  const [nome, setNome] = useState('')
   const [senha, setSenha] = useState('')
   const [confirmacao, setConfirmacao] = useState('')
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [concluida, setConcluida] = useState(false)
+
+  useEffect(() => {
+    if (membro?.displayName) {
+      setNome((atual) => atual || membro.displayName)
+    }
+  }, [membro?.displayName])
 
   useEffect(() => {
     if (!concluida || !membro || membro.trocarSenha) return
@@ -40,6 +47,15 @@ export default function TrocarSenha() {
 
   const salvar = async (event: React.FormEvent) => {
     event.preventDefault()
+    const nomeLimpo = nome.trim()
+    if (!nomeLimpo) {
+      setErro('Informe o nome.')
+      return
+    }
+    if (nomeLimpo.length > 120) {
+      setErro('O nome pode ter no máximo 120 caracteres.')
+      return
+    }
     const nova = senha.trim()
     if (nova.length < 8 || nova.length > 128) {
       setErro(MSG_SENHA)
@@ -52,7 +68,7 @@ export default function TrocarSenha() {
     setSalvando(true)
     setErro('')
     try {
-      await confirmarTrocaSenha(nova)
+      await confirmarTrocaSenha(nova, nomeLimpo)
       setConcluida(true)
     } catch (err) {
       setErro(mensagemErroAcesso(err))
@@ -69,10 +85,22 @@ export default function TrocarSenha() {
             <img src="/logo420.png" alt="Logo Baseinfra" className="login-logo" />
           </div>
           <form onSubmit={(event) => void salvar(event)} className="login-form" noValidate>
-            <h1 className="trocar-senha-titulo">Defina sua senha</h1>
+            <h1 className="trocar-senha-titulo">Configure seu acesso</h1>
             <p className="trocar-senha-texto">
-              Este acesso ainda usa a senha provisória. Escolha uma senha de 8 a 128 caracteres para entrar na plataforma.
+              Confirme como quer ser chamado e escolha uma senha de 8 a 128 caracteres. Essa senha substitui a provisória enviada no convite.
             </p>
+            <div className="form-group">
+              <label htmlFor="trocar-senha-nome">Nome</label>
+              <div className="input-shell">
+                <input
+                  id="trocar-senha-nome"
+                  type="text"
+                  autoComplete="name"
+                  value={nome}
+                  onChange={(event) => setNome(event.target.value)}
+                />
+              </div>
+            </div>
             <div className="form-group">
               <label htmlFor="trocar-senha-nova">Nova senha</label>
               <div className="input-shell">

@@ -53,6 +53,10 @@ export type AnaliseProgressOverlayProps = {
   onQueueMove?: (queueItemId: string, direction: 'up' | 'down') => void
   /** Sem job rastreado no cliente, só fila / transição. */
   queueOnly?: boolean
+  /** Progresso, estágio e heartbeat parados. */
+  semAvanco?: boolean
+  /** A lista já mostra o aviso; o painel de encerrar fica só no toast. */
+  ocultarPainelTravado?: boolean
 }
 
 type Stage = {
@@ -152,6 +156,8 @@ export default function AnaliseProgressOverlay({
   onQueueRemove,
   onQueueMove,
   queueOnly = false,
+  semAvanco = false,
+  ocultarPainelTravado = false,
 }: AnaliseProgressOverlayProps) {
   const queueItems = fila?.items ?? []
   const showQueue = queueItems.length > 0
@@ -243,7 +249,7 @@ export default function AnaliseProgressOverlay({
         >
           <Sparkles size={16} className="apo-hidden-chip-icon" aria-hidden />
           <span className="apo-hidden-chip-copy">
-            <strong>{queueOnly ? 'Fila de análises' : 'Análise em andamento'}</strong>
+            <strong>{queueOnly ? 'Fila de análises' : semAvanco ? 'Sem avanço recente' : 'Análise em andamento'}</strong>
             <span>
               {queueOnly
                 ? `${queueItems.length} aguardando`
@@ -273,7 +279,9 @@ export default function AnaliseProgressOverlay({
   const currentLabel = jobState ? JOB_STATE_LABELS[jobState] : current.label
   const currentDetail = isFailed
     ? errorMessage ?? 'Ocorreu um erro durante o processamento.'
-    : current.detail
+    : semAvanco
+      ? 'O progresso não mudou. A lista de solicitações continua disponível.'
+      : current.detail
 
   const shortTitle = titulo?.trim() || 'Solicitação'
 
@@ -288,7 +296,7 @@ export default function AnaliseProgressOverlay({
         >
           <Sparkles size={16} className="apo-minimized-icon" />
           <div className="apo-minimized-copy">
-            <strong>Análise em andamento</strong>
+            <strong>{semAvanco ? 'Sem avanço recente' : 'Análise em andamento'}</strong>
             <span>
               {displayPercent}% · {currentLabel}
             </span>
@@ -350,7 +358,9 @@ export default function AnaliseProgressOverlay({
                 ? 'Análise interrompida'
                 : isFailed
                   ? 'Falha na análise'
-                  : 'Gerando relatório técnico'}
+                  : semAvanco
+              ? 'Análise sem avanço'
+              : 'Gerando relatório técnico'}
         </h2>
         <p className="apo-subtitle">
           {queueOnly ? (
@@ -381,7 +391,7 @@ export default function AnaliseProgressOverlay({
             </div>
 
             <div
-              className="apo-bar"
+              className={semAvanco ? 'apo-bar apo-bar-stalled' : 'apo-bar'}
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={100}
@@ -471,7 +481,7 @@ export default function AnaliseProgressOverlay({
         </ol>
         )}
 
-        {onStopStuck && !queueOnly && !isFailed && (
+        {onStopStuck && !queueOnly && !isFailed && !ocultarPainelTravado && (
           <section className="apo-stuck-panel" aria-label="Encerrar análise em andamento">
             <p className="apo-stuck-title">Análise travada ou sem progresso?</p>
             <p className="apo-stuck-text">

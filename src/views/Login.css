@@ -103,6 +103,40 @@
   margin: 0 auto;
 }
 
+.login-esqueci {
+  align-self: flex-start;
+  margin: -6px 0 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #1d5bc1;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.login-esqueci:hover {
+  text-decoration: underline;
+}
+
+.login-recuperacao-texto {
+  margin: 0;
+  color: var(--color-text-soft);
+  line-height: 1.45;
+  font-size: 0.95rem;
+}
+
+.login-ok {
+  margin: 0;
+  color: #146c43;
+  font-size: 14px;
+  background: #e8f7ef;
+  border: 1px solid rgba(20, 108, 67, 0.2);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+}
+
 .login-error {
   margin: 0;
   color: var(--color-danger);

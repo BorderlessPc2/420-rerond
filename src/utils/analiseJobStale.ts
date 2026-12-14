@@ -11,6 +11,13 @@ const STALE_MS: Partial<Record<AnaliseJobState, number>> = {
   continuation_waiting: 20 * 60_000,
 }
 
+/** Tempo sem mudança de progresso, estágio ou heartbeat antes de avisar na lista. */
+export const AVISO_ANALISE_PARADA_MS = 45_000
+
+export function analiseParadaPorSilencio(ultimoAvancoMs: number, agora = Date.now()): boolean {
+  return agora - ultimoAvancoMs >= AVISO_ANALISE_PARADA_MS
+}
+
 export function isAnaliseJobStale(job: Pick<AnaliseJob, 'state' | 'heartbeatAt' | 'updatedAt' | 'deadlineAt'>): boolean {
   const limit = STALE_MS[job.state]
   if (!limit) return false

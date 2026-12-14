@@ -1,13 +1,13 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
-import ModuloLoadingSkeleton from './loading/ModuloLoadingSkeleton'
+import SplashLoading from './loading/SplashLoading'
 
 export default function ProtectedRoute() {
   const location = useLocation()
   const { user, loading } = useAuth()
 
   if (loading) {
-    return <ModuloLoadingSkeleton variant="sessao" label="Carregando sessão" />
+    return <SplashLoading label="Carregando" />
   }
 
   if (!user) {

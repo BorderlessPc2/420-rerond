@@ -113,6 +113,7 @@ const scoped = async <T extends { id: string; contratoId: string }>(name: string
 
 export const getContratoCascadeCollections = () => ['gestaoContratos', 'gestaoProtocolos', 'gestaoPontos', 'gestaoMovimentos'] as const
 
+/** Sem `ids`, lista a coleção (quem vê todos). Com `ids`, um get por contrato — a coleção inteira estoura a rule de quem não vê todos. */
 export const listContratos = async (ids?: string[]) => {
   if (ids) {
     const unique = [...new Set(ids.map((id) => String(id).trim()).filter(Boolean))]
@@ -257,9 +258,9 @@ export const excluirProtocolo = async (contratoId: string, id: string) => {
   if (!protocolo) throw new Error('Protocolo não encontrado neste contrato.')
   const [pontosSnap, movimentosSnap] = await Promise.all([
     getDocs(query(collection(db, 'gestaoPontos'), where('contratoId', '==', contratoId), where('protocoloId', '==', id))),
-    getDocs(query(collection(db, 'gestaoMovimentos'), where('protocoloId', '==', id))),
+    getDocs(query(collection(db, 'gestaoMovimentos'), where('contratoId', '==', contratoId))),
   ])
-  const movimentos = movimentosSnap.docs.filter((item) => item.data().contratoId === contratoId)
+  const movimentos = movimentosSnap.docs.filter((item) => item.data().protocoloId === id)
   await apagarAnexosMovimento(movimentos.flatMap((item) => (item.data().anexos as { url?: string }[] | undefined) ?? []))
   const operations: Array<(batch: WriteBatch) => void> = [
     ...pontosSnap.docs.map((item) => (batch: WriteBatch) => { batch.update(item.ref, { protocoloId: null }) }),
@@ -408,10 +409,9 @@ export const atualizarPonto = async (contratoId: string, id: string, patch: Part
 }
 export const listMovimentos = async (contratoId: string, protocoloId: string) => {
   if (!(await getProtocolo(contratoId, protocoloId))) throw new Error('Protocolo não encontrado neste contrato.')
-  const snap = await getDocs(query(collection(db, 'gestaoMovimentos'), where('protocoloId', '==', protocoloId)))
-  return snap.docs
-    .map((item) => ({ id: item.id, ...item.data() }) as Movimento & { contratoId: string; protocoloId: string })
-    .filter((item) => item.contratoId === contratoId)
+  const todos = await listMovimentosContrato(contratoId)
+  return todos
+    .filter((item) => item.protocoloId === protocoloId)
     .sort((a, b) => a.em.localeCompare(b.em) || a.id.localeCompare(b.id))
 }
 export const listMovimentosContrato = async (contratoId: string) => {

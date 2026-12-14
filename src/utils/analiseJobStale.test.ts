@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isAnaliseJobStale } from './analiseJobStale'
+import { AVISO_ANALISE_PARADA_MS, analiseParadaPorSilencio, isAnaliseJobStale } from './analiseJobStale'
 
 describe('isAnaliseJobStale', () => {
   it('detecta analyzing sem heartbeat recente', () => {
@@ -11,6 +11,12 @@ describe('isAnaliseJobStale', () => {
         updatedAt: old,
       }),
     ).toBe(true)
+  })
+
+  it('avisa depois de 45s sem avanço e cala antes disso', () => {
+    const agora = 1_000_000
+    expect(analiseParadaPorSilencio(agora - AVISO_ANALISE_PARADA_MS, agora)).toBe(true)
+    expect(analiseParadaPorSilencio(agora - AVISO_ANALISE_PARADA_MS + 1, agora)).toBe(false)
   })
 
   it('não marca analyzing com heartbeat recente', () => {

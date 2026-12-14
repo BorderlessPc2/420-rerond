@@ -68,8 +68,12 @@ export async function excluirPlatformMembro(uid: string): Promise<void> {
   await callable()({ action: 'excluir', payload: { uid } })
 }
 
-export async function confirmarTrocaSenha(password: string): Promise<void> {
-  await callable()({ action: 'confirmarTrocaSenha', payload: { password } })
+export async function confirmarTrocaSenha(password: string, displayName: string): Promise<void> {
+  await callable()({ action: 'confirmarTrocaSenha', payload: { password, displayName } })
+}
+
+export async function atualizarMeuNome(displayName: string): Promise<void> {
+  await callable()({ action: 'atualizarMeuPerfil', payload: { displayName } })
 }
 
 export type PlatformMembroDetalhe = {

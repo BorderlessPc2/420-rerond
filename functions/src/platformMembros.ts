@@ -26,6 +26,7 @@ import {
   normalizarEmail,
   validarAtualizacao,
   validarCriacao,
+  validarNomeExibicao,
   validarSenhaNova,
 } from "./platformMembrosValidacao";
 import { enviarConviteDefinirSenha } from "./services/conviteSenha";
@@ -278,8 +279,13 @@ export async function handleAdminPlatformMembro(
       throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
     }
     let senha: string;
+    let nome: string | undefined;
     try {
       senha = validarSenhaNova(request.data?.payload?.password);
+      const informado = request.data?.payload?.displayName;
+      if (typeof informado === "string") {
+        nome = validarNomeExibicao(informado);
+      }
     } catch (err) {
       throw httpsDeAuth(err);
     }
@@ -289,31 +295,82 @@ export async function handleAdminPlatformMembro(
     if (!snap.exists) {
       throw new HttpsError("failed-precondition", MSG_SALVAR);
     }
+    const dados = snap.data() ?? {};
+    if (dados.ativo === false) {
+      throw new HttpsError("permission-denied", "Conta inativa.");
+    }
+    const displayName = nome ?? String(dados.displayName ?? "").trim();
     try {
-      await auth.updateUser(uid, { password: senha });
+      await auth.updateUser(uid, { password: senha, ...(displayName ? { displayName } : {}) });
     } catch (err) {
       throw httpsDeAuth(err);
     }
-    const dados = snap.data() ?? {};
     await ref.set({
       trocarSenha: false,
+      ...(displayName ? { displayName } : {}),
       atualizadoEm: FieldValue.serverTimestamp(),
     }, { merge: true });
     try {
       await registrarAuditoria(db, {
         tipo: "senha_trocada",
-        resumo: "Senha definida no primeiro acesso",
+        resumo: nome ? "Nome e senha definidos no primeiro acesso" : "Senha definida no primeiro acesso",
         alvoUid: uid,
         alvoEmail: normalizarEmail(String(dados.email ?? request.auth.token.email ?? "")),
-        alvoNome: String(dados.displayName ?? ""),
+        alvoNome: displayName,
         actorUid: uid,
         actorEmail: normalizarEmail(String(request.auth.token.email ?? dados.email ?? "")),
-        actorNome: String(dados.displayName ?? request.auth.token.name ?? ""),
+        actorNome: displayName || String(request.auth.token.name ?? ""),
       });
     } catch (err) {
       console.error("auditoria senha_trocada", err);
     }
     return { ok: true as const };
+  }
+
+  if (action === "atualizarMeuPerfil") {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
+    }
+    let nome: string;
+    try {
+      nome = validarNomeExibicao(request.data?.payload?.displayName);
+    } catch (err) {
+      throw httpsDeAuth(err);
+    }
+    const uid = request.auth.uid;
+    const ref = db.collection(COLLECTION).doc(uid);
+    const snap = await ref.get();
+    const dados = snap.data() ?? {};
+    if (snap.exists && dados.ativo === false) {
+      throw new HttpsError("permission-denied", "Conta inativa.");
+    }
+    try {
+      await auth.updateUser(uid, { displayName: nome });
+    } catch (err) {
+      throw httpsDeAuth(err);
+    }
+    if (snap.exists) {
+      await ref.set({
+        displayName: nome,
+        atualizadoEm: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+    const email = normalizarEmail(String(dados.email ?? request.auth.token.email ?? ""));
+    try {
+      await registrarAuditoria(db, {
+        tipo: "perfil_atualizado",
+        resumo: "Nome do perfil atualizado",
+        alvoUid: uid,
+        alvoEmail: email,
+        alvoNome: nome,
+        actorUid: uid,
+        actorEmail: email,
+        actorNome: nome,
+      });
+    } catch (err) {
+      console.error("auditoria perfil_atualizado", err);
+    }
+    return { ok: true as const, displayName: nome };
   }
 
   const actor = await assertPodeGerirMembros(request);

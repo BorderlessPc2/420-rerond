@@ -187,6 +187,17 @@ export function validarAtualizacao(input: AcessoInformado): AcessoNormalizado & 
   return { ...acesso, uid };
 }
 
+export function validarNomeExibicao(nome: string | undefined): string {
+  const displayName = String(nome ?? "").trim();
+  if (!displayName) {
+    throw new ValidacaoAcessoError(MSG_NOME);
+  }
+  if (displayName.length > 120) {
+    throw new ValidacaoAcessoError(MSG_NOME_LONGO);
+  }
+  return displayName;
+}
+
 export function validarSenhaNova(password: string | undefined): string {
   const texto = password?.trim() ?? "";
   if (texto.length < 8 || texto.length > 128) {

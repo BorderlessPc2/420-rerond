@@ -91,7 +91,8 @@
 }
 
 .sidebar-nav {
-  padding: 14px 10px;
+  flex: 1;
+  padding: 14px 10px 18px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -143,6 +144,10 @@
 
 .nav-item span {
   flex: 1;
+}
+
+.nav-item-conta {
+  margin-top: auto;
 }
 
 .nav-item-button {

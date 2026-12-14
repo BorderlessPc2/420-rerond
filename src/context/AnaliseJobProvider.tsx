@@ -6,7 +6,8 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Outlet, useNavigate } from 'react-router-dom'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import SolicitacaoAnaliseToast from '../components/solicitacao/SolicitacaoAnaliseToast'
 import AnaliseProgressOverlay from '../components/AnaliseProgressOverlay'
 import {
   findActiveAnaliseJobsLeve,
@@ -23,7 +24,7 @@ import { humanizeAnaliseErrorMessage } from '../utils/analiseErrorMessage'
 import { isActiveJobState, type AnaliseJob } from '../models/AnaliseJob'
 import { useAuth } from '../auth/AuthProvider'
 import { liberarAnaliseTravada, repararFilaAnalise } from '../services/solicitacao/analiseQueueClient'
-import { isAnaliseJobStale } from '../utils/analiseJobStale'
+import { AVISO_ANALISE_PARADA_MS, analiseParadaPorSilencio, isAnaliseJobStale } from '../utils/analiseJobStale'
 
 type SolicitacaoOverlayMeta = {
   titulo?: string
@@ -38,6 +39,7 @@ type AnaliseJobContextValue = {
   analisandoId: string | null
   activeJobId: string | null
   overlayActive: boolean
+  analiseParada: boolean
   activeJob: AnaliseJob | null
   jobError: string | null
   retryCooldownSeconds: number
@@ -125,6 +127,7 @@ export function useAnaliseJob() {
 
 export default function AnaliseJobProvider() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { user } = useAuth()
   const [analisandoId, setAnalisandoId] = useState<string | null>(null)
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
@@ -147,6 +150,12 @@ export default function AnaliseJobProvider() {
   const [fila, setFila] = useState<AnaliseFilaState>({ running: null, items: [] })
   const [filaBusy, setFilaBusy] = useState(false)
   const [parandoAnalise, setParandoAnalise] = useState(false)
+  const [analiseParada, setAnaliseParada] = useState(false)
+  const [toastParadaDispensado, setToastParadaDispensado] = useState(false)
+  const ultimoAvancoRef = useRef(Date.now())
+  const minimizouPorParadaRef = useRef(false)
+  const activeJobRef = useRef(activeJob)
+  activeJobRef.current = activeJob
   const filaRunningRef = useRef<string | null>(null)
   const filaRef = useRef<AnaliseFilaState>({ running: null, items: [] })
   const repairAttemptedRef = useRef<string | null>(null)
@@ -528,6 +537,38 @@ export default function AnaliseJobProvider() {
   const jobState = activeJob?.state ?? meta.analiseJobStatus ?? null
   const isFailed =
     jobState === 'failed' || jobState === 'blocked' || jobState === 'stale'
+  const assinaturaAvanco = `${activeJob?.state ?? ''}|${activeJob?.progress ?? ''}|${activeJob?.stage ?? ''}|${activeJob?.heartbeatAt?.getTime() ?? 0}`
+
+  useEffect(() => {
+    ultimoAvancoRef.current = Date.now()
+    setAnaliseParada(false)
+    setToastParadaDispensado(false)
+    minimizouPorParadaRef.current = false
+  }, [assinaturaAvanco, activeJobId])
+
+  useEffect(() => {
+    if (!overlayActive || isFailed) {
+      setAnaliseParada(false)
+      return
+    }
+    const job = activeJobRef.current
+    if (job && isAnaliseJobStale(job)) {
+      setAnaliseParada(true)
+      return
+    }
+    const restante = Math.max(0, AVISO_ANALISE_PARADA_MS - (Date.now() - ultimoAvancoRef.current))
+    const timer = window.setTimeout(() => {
+      if (analiseParadaPorSilencio(ultimoAvancoRef.current)) setAnaliseParada(true)
+    }, restante)
+    return () => window.clearTimeout(timer)
+  }, [assinaturaAvanco, overlayActive, isFailed])
+
+  useEffect(() => {
+    if (!analiseParada) return
+    if (minimizouPorParadaRef.current || overlayMinimizado || overlayOculto) return
+    minimizouPorParadaRef.current = true
+    setOverlayMinimizado(true)
+  }, [analiseParada, overlayMinimizado, overlayOculto])
 
   const retryFailedAnalysis = () => {
     if (!analisandoId) return
@@ -548,6 +589,7 @@ export default function AnaliseJobProvider() {
     analisandoId,
     activeJobId,
     overlayActive,
+    analiseParada,
     activeJob,
     jobError,
     retryCooldownSeconds,
@@ -613,7 +655,18 @@ export default function AnaliseJobProvider() {
           setChipIndicadorOculto(false)
         }}
         onDismissChip={() => setChipIndicadorOculto(true)}
+        semAvanco={analiseParada}
+        ocultarPainelTravado={location.pathname === '/solicitacoes' && analiseParada && !toastParadaDispensado}
       />
+      {location.pathname === '/solicitacoes' && analiseParada && !toastParadaDispensado && overlayActive && !isFailed && (
+        <SolicitacaoAnaliseToast
+          titulo={meta.titulo ?? ''}
+          progresso={Math.round(activeJob?.progress ?? meta.analiseJobProgress ?? 0)}
+          encerrando={parandoAnalise}
+          onContinuar={() => setToastParadaDispensado(true)}
+          onEncerrar={() => void pararAnaliseEmAndamento()}
+        />
+      )}
     </AnaliseJobContext.Provider>
   )
 }
