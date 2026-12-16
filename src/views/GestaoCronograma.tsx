@@ -41,6 +41,7 @@ import type { GestaoContext } from './GestaoContratoDetalhe'
 import { formatarDataGestao } from './gestaoUi'
 import { classificarPrazo } from '../utils/gestaoPrioridades'
 import { gestaoSaveFeedback, type GestaoSaveState } from '../utils/gestaoSaveFeedback'
+import { baixarPdfCronogramaSemana } from '../services/relatorio/gerarPdfCronograma'
 
 const SEMANA_PARAM = 'semana'
 
@@ -80,6 +81,8 @@ export default function GestaoCronograma() {
   const [saveStates, setSaveStates] = useState<Record<string, GestaoSaveState | undefined>>({})
   const [confirmandoMarco, setConfirmandoMarco] = useState('')
   const [datasSugestao, setDatasSugestao] = useState<Record<string, string>>({})
+  const [exportandoPdf, setExportandoPdf] = useState(false)
+  const [diaEscolhido, setDiaEscolhido] = useState<string | null>(null)
 
   const dashboardConfig = useMemo(
     () => mesclarDashboardConfig(contrato?.dashboardConfig, contrato?.statusPersonalizados),
@@ -166,9 +169,20 @@ export default function GestaoCronograma() {
     () => agendaSemanaPorDia(protocolos, filaIds, semanaInicio, marcos),
     [protocolos, filaIds, semanaInicio, marcos],
   )
+  const eventoCombina = (titulo: string) => !termoCronograma || titulo.toLocaleLowerCase('pt-BR').includes(termoCronograma)
+  const eventosDoDia = (iso: string) =>
+    (agenda[iso] ?? []).filter((ev) =>
+      eventoCombina(ev.tipo === 'previsao' ? ev.protocolo.titulo : `${ev.protocoloTitulo} ${ev.titulo}`),
+    )
   const resumo = useMemo(() => resumoSemana(protocolos, semanaInicio, filaIds), [protocolos, semanaInicio, filaIds])
   const dias = useMemo(() => diasDaSemana(semanaInicio), [semanaInicio])
   const semanaFim = fimSemana(semanaInicio)
+  const diasUteis = dias.filter((dia) => dia.diaUtil)
+  const diaAtivo = diasUteis.some((dia) => dia.iso === diaEscolhido)
+    ? diaEscolhido!
+    : (diasUteis.find((dia) => dia.iso === hoje)?.iso ?? diasUteis[0]?.iso ?? '')
+  const eventosDoDiaAtivo = eventosDoDia(diaAtivo)
+  const rotuloDiaAtivo = diasUteis.find((dia) => dia.iso === diaAtivo)
 
   const persistirFila = async (nova: string[]) => {
     const anterior = filaSalva
@@ -254,6 +268,40 @@ export default function GestaoCronograma() {
     }
   }
 
+  const exportarPdf = async () => {
+    setExportandoPdf(true)
+    setError('')
+    try {
+      await baixarPdfCronogramaSemana({
+        contrato: contrato?.nome ?? 'Contrato',
+        inicio: semanaInicio,
+        fim: semanaFim,
+        naFila: resumo.naFila,
+        entregasSemana: resumo.entregasSemana,
+        atrasados: resumo.atrasados,
+        dias: dias.filter((dia) => dia.diaUtil).map((dia) => ({
+          rotulo: dia.rotulo,
+          itens: eventosDoDia(dia.iso).map((ev) =>
+            ev.tipo === 'previsao'
+              ? { titulo: ev.protocolo.titulo, detalhe: 'Previsto' }
+              : { titulo: ev.protocoloTitulo, detalhe: ev.titulo },
+          ),
+        })),
+        fila: filaVisivel.map((item) => ({
+          ordem: filaProtocolos.findIndex((protocolo) => protocolo.id === item.id) + 1,
+          titulo: item.titulo,
+          previsto: item.previsao ? formatarDataGestao(item.previsao) : 'sem data',
+          etapa: rotuloEtapa(item.etapa),
+          status: rotuloStatus(item.status),
+        })),
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível gerar o PDF.')
+    } finally {
+      setExportandoPdf(false)
+    }
+  }
+
   if (loading || filaCarregando) {
     return <GestaoLoadingSkeleton variant="cronograma" label="Carregando cronograma" />
   }
@@ -283,6 +331,9 @@ export default function GestaoCronograma() {
           <button type="button" className="gestao-button-secondary" onClick={() => shiftSemana(1)}>
             Próxima semana →
           </button>
+          <button type="button" className="gestao-button-secondary" disabled={exportandoPdf} onClick={() => void exportarPdf()}>
+            {exportandoPdf ? 'Gerando PDF…' : 'Exportar PDF'}
+          </button>
         </div>
       </div>
 
@@ -307,13 +358,23 @@ export default function GestaoCronograma() {
         </button>
       </div>
 
+      <ul className="gestao-cronograma-stats">
+        <li>
+          <strong>{resumo.naFila}</strong>
+          <span>na fila</span>
+        </li>
+        <li>
+          <strong>{resumo.entregasSemana}</strong>
+          <span>com previsto nesta semana</span>
+        </li>
+        <li className={resumo.atrasados ? 'is-alerta' : undefined}>
+          <strong>{resumo.atrasados}</strong>
+          <span>em atraso</span>
+        </li>
+      </ul>
       <p className="gestao-cronograma-resumo">
-        <strong>
-          Semana de {formatarDataGestao(semanaInicio)} a {formatarDataGestao(semanaFim)}
-        </strong>
-        {' · '}
-        {resumo.naFila} na fila · {resumo.entregasSemana} com previsto nesta semana · {resumo.atrasados} em atraso
-        {salvandoFila && ' · Salvando ordem…'}
+        Semana de {formatarDataGestao(semanaInicio)} a {formatarDataGestao(semanaFim)}
+        {salvandoFila ? ' · Salvando ordem…' : ''}
       </p>
 
       {error && (
@@ -329,14 +390,23 @@ export default function GestaoCronograma() {
 
       <section className="gestao-cronograma-strip" aria-label="Entregas e marcos por dia">
         <div className="gestao-cronograma-dias">
-          {dias
-            .filter((d) => d.diaUtil)
-            .map((dia) => (
-              <div key={dia.iso} className="gestao-cronograma-dia">
-                <span className="gestao-eyebrow">{dia.rotulo}</span>
+          {diasUteis.map((dia) => {
+            const eventos = eventosDoDia(dia.iso)
+            const selecionado = dia.iso === diaAtivo
+            return (
+              <div key={dia.iso} className={`gestao-cronograma-dia${dia.iso === hoje ? ' is-hoje' : ''}${selecionado ? ' is-selecionado' : ''}`}>
+                <button
+                  type="button"
+                  className="gestao-cronograma-dia-titulo"
+                  aria-pressed={selecionado}
+                  onClick={() => setDiaEscolhido(dia.iso)}
+                >
+                  {dia.iso === hoje ? `Hoje · ${dia.rotulo}` : dia.rotulo}
+                  <span>{eventos.length}</span>
+                </button>
                 <ul>
-                  {(agenda[dia.iso] ?? []).filter((ev) => !termoCronograma || `${ev.tipo === 'previsao' ? ev.protocolo.titulo : `${ev.protocoloTitulo} ${ev.titulo}`}`.toLocaleLowerCase('pt-BR').includes(termoCronograma)).length ? (
-                    (agenda[dia.iso] ?? []).filter((ev) => !termoCronograma || `${ev.tipo === 'previsao' ? ev.protocolo.titulo : `${ev.protocoloTitulo} ${ev.titulo}`}`.toLocaleLowerCase('pt-BR').includes(termoCronograma)).map((ev) =>
+                  {eventos.length ? (
+                    eventos.slice(0, 3).map((ev) =>
                       ev.tipo === 'previsao' ? (
                         <li key={`p-${ev.protocolo.id}`} className="gestao-cronograma-chip-previsto">
                           <Link to={`/gestao-contratos/${contratoId}/protocolos/${ev.protocolo.id}`}>{ev.protocolo.titulo}</Link>
@@ -350,11 +420,39 @@ export default function GestaoCronograma() {
                       ),
                     )
                   ) : (
-                    <li className="gestao-cronograma-vazio">—</li>
+                    <li className="gestao-cronograma-vazio">Livre</li>
                   )}
+                  {eventos.length > 3 && <li className="gestao-cronograma-vazio">+{eventos.length - 3} no recorte</li>}
                 </ul>
               </div>
-            ))}
+            )
+          })}
+        </div>
+        <div className="gestao-cronograma-recorte" aria-live="polite">
+          <header>
+            <h3>{rotuloDiaAtivo ? (rotuloDiaAtivo.iso === hoje ? `Hoje, ${rotuloDiaAtivo.rotulo}` : rotuloDiaAtivo.rotulo) : 'Dia'}</h3>
+            <p>{formatarDataGestao(diaAtivo)} · {eventosDoDiaAtivo.length === 1 ? '1 item' : `${eventosDoDiaAtivo.length} itens`}</p>
+          </header>
+          {eventosDoDiaAtivo.length ? (
+            <ul>
+              {eventosDoDiaAtivo.map((ev) =>
+                ev.tipo === 'previsao' ? (
+                  <li key={`recorte-p-${ev.protocolo.id}`}>
+                    <span>Previsto</span>
+                    <Link to={`/gestao-contratos/${contratoId}/protocolos/${ev.protocolo.id}`}>{ev.protocolo.titulo}</Link>
+                  </li>
+                ) : (
+                  <li key={`recorte-m-${ev.marcoId}`}>
+                    <span>Marco</span>
+                    <Link to={`/gestao-contratos/${contratoId}/protocolos/${ev.protocoloId}`}>{ev.protocoloTitulo}</Link>
+                    <small>{ev.titulo}</small>
+                  </li>
+                ),
+              )}
+            </ul>
+          ) : (
+            <p>Nada marcado neste dia. A fila da semana continua abaixo.</p>
+          )}
         </div>
       </section>
 
@@ -487,7 +585,7 @@ function CronogramaFilaRow(props: FilaRowProps) {
   const confirmados = marcos.filter((m) => m.origem === 'confirmado' || m.origem === 'manual')
 
   return (
-    <li>
+    <li className={prazo.prioridade === 'atrasado' ? 'is-atrasado' : undefined}>
       <div className="gestao-cronograma-ordem">
         <span aria-hidden="true">{index + 1}</span>
         <div className="gestao-cronograma-ordem-btns">

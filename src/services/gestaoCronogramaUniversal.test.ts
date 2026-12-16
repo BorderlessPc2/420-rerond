@@ -53,5 +53,7 @@ describe('montarCronogramaUniversal', () => {
     expect(panorama.semanas[0].itens.map((item) => item.titulo).sort()).toEqual(['Cobrar devolutiva', 'Desta semana'])
     expect(panorama.semanas[1].itens.map((item) => item.titulo)).toEqual(['KM 12'])
     expect(panorama.semanas[0].itens.every((item) => item.href.includes('/gestao-contratos/'))).toBe(true)
+    expect(panorama.atrasados[0].tipo).toBe('protocolo')
+    expect(panorama.semanas[1].itens[0].tipo).toBe('ponto')
   })
 })

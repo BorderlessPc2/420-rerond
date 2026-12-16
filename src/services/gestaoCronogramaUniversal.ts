@@ -2,6 +2,14 @@ import { listPontos, listProtocolos, type Contrato, type Ponto, type Protocolo }
 import { listarMarcosContrato, ROTULO_MARCO, type CronogramaMarco } from './gestaoCronogramaMarcos'
 import { fimSemana, inicioSemana } from './gestaoCronograma'
 
+export type TipoItemCronograma = 'protocolo' | 'ponto' | 'marco'
+
+export const ROTULO_TIPO_CRONOGRAMA: Record<TipoItemCronograma, string> = {
+  protocolo: 'Protocolo',
+  ponto: 'Ponto',
+  marco: 'Marco',
+}
+
 export type ItemCronogramaUniversal = {
   id: string
   contratoId: string
@@ -10,6 +18,7 @@ export type ItemCronogramaUniversal = {
   detalhe: string
   data: string
   href: string
+  tipo: TipoItemCronograma
 }
 
 export type SemanaUniversal = {
@@ -55,6 +64,7 @@ export function montarCronogramaUniversal(
       contratoNome: nome,
       titulo: protocolo.titulo,
       detalhe: 'Previsto do protocolo',
+      tipo: 'protocolo',
       data: protocolo.previsao,
       href: `/gestao-contratos/${protocolo.contratoId}/cronograma?semana=${inicioSemana(protocolo.previsao)}`,
     })
@@ -70,6 +80,7 @@ export function montarCronogramaUniversal(
       contratoNome: nome,
       titulo: ponto.codigo,
       detalhe: 'Previsto do ponto',
+      tipo: 'ponto',
       data: ponto.previsao,
       href: `/gestao-contratos/${ponto.contratoId}/planejamento`,
     })
@@ -85,6 +96,7 @@ export function montarCronogramaUniversal(
       contratoNome: nome,
       titulo: marco.titulo?.trim() || ROTULO_MARCO[marco.tipo] || 'Marco',
       detalhe: titulos.get(marco.protocoloId) || 'Marco do cronograma',
+      tipo: 'marco',
       data: marco.data,
       href: `/gestao-contratos/${marco.contratoId}/cronograma?semana=${inicioSemana(marco.data)}`,
     })
