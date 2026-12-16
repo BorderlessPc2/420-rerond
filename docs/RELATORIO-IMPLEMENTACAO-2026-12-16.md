@@ -5,7 +5,7 @@ Registro do que entrou no cronograma neste dia: a leitura das próximas semanas 
 Produto: https://base-infra.web.app  
 Projeto Firebase: `rerond-c747b`  
 Branch: `main`  
-Commit de produto: preenchido no commit de documentação seguinte.
+Commit de produto: `c96e347`
 
 O código está no repositório. **Hosting e regras não foram republicados com esta entrega.** Quem abrir o site publicado continua na versão anterior até o próximo deploy de hosting.
 
@@ -97,6 +97,7 @@ docs/prints-2026-12-16/
 | Ação | Detalhe |
 |------|---------|
 | Branch | `main` |
+| Commit de produto | `c96e347` |
 | Hosting desta entrega | não publicado |
 | Regras | revisadas, sem mudança, não republicadas |
 | Functions | não entram nesta entrega |
