@@ -5,6 +5,7 @@ O cliente pediu um cadastro mais simples e um fluxo que o analista entenda de re
 Produto: https://base-infra.web.app  
 Projeto Firebase: `rerond-c747b`  
 Branch: `main`  
+Commit de produto: `fddfb2f`  
 Spec: `docs/superpowers/specs/2026-12-16-fluxo-visual-solicitacoes-design.md`
 
 O código está no repositório. **Hosting e a function de lista ainda não foram republicados com esta entrega.** Quem abrir o site publicado continua na versão anterior até o próximo deploy.
@@ -95,6 +96,7 @@ docs/prints-2026-12-16-solicitacoes/
 | Ação | Detalhe |
 |------|---------|
 | Branch | `main` |
+| Commit de produto | `fddfb2f` |
 | Hosting desta entrega | não publicado |
 | Functions | `solicitacoesLista` precisa de deploy para os cards levarem interessado/fase/km |
 | Regras | sem mudança |
