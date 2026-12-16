@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Prints — fluxo visual das solicitações</title>
+  <style>
+    :root { --blue:#2360d8; --ink:#0c2a61; --muted:#6480a6; --border:#d8e5f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.45 'Segoe UI', Arial, sans-serif; color: #153768; background: #eef4fb; }
+    .shell { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+    .side { background: #fff; border-right: 1px solid var(--border); padding: 22px 16px; }
+    .side strong { display: block; font-size: 20px; color: var(--ink); }
+    .side small { color: #93a5c1; letter-spacing: 1px; font-size: 10px; }
+    .nav { margin-top: 28px; }
+    .nav div { padding: 12px; border-radius: 10px; color: #52729c; }
+    .nav .on { background: #e9f1ff; color: #123c87; font-weight: 700; border-left: 4px solid var(--blue); }
+    .main { padding: 32px 40px 60px; }
+    h1 { margin: 0 0 6px; font-size: 32px; letter-spacing: -0.6px; color: var(--ink); }
+    .sub { margin: 0 0 22px; color: var(--muted); }
+    .card { background: #fff; border: 1px solid #e0eaf8; border-radius: 16px; padding: 20px; box-shadow: 0 10px 22px #41698d0b; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .pasta { min-height: 170px; cursor: default; }
+    .pasta h3 { margin: 10px 0 4px; }
+    .meta { color: #7289a9; font-size: 13px; line-height: 1.7; }
+    .badge { display: inline-block; padding: 5px 10px; border-radius: 30px; background: #e9f1ff; color: #2454b5; font-size: 12px; font-weight: 700; }
+    .badge.ok { background: #e0f9ed; color: #10794e; }
+    .badge.warn { background: #fff3d9; color: #a96b12; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .btn { background: #fff; border: 1px solid #c3d5fa; border-radius: 10px; color: var(--blue); font-weight: 650; padding: 10px 14px; }
+    .btn.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .stepper { display: flex; gap: 6px; margin: 0 0 20px; }
+    .step { flex: 1; border: 1px solid #d1e0fa; background: #fff; border-radius: 11px; padding: 10px 8px; color: #647e9e; text-align: center; font-weight: 600; font-size: 12px; }
+    .step b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #edf3ff; color: #3566c1; margin-right: 7px; }
+    .step.on { background: #e7f0ff; border-color: #8baef9; color: #1646ac; }
+    .step.on b { background: var(--blue); color: #fff; }
+    .step.done b { background: #dff7e9; color: #16865c; }
+    .fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    label { display: block; font-weight: 700; font-size: 13px; margin-bottom: 7px; }
+    input, select, textarea { width: 100%; padding: 11px 12px; border: 1px solid #c9d7f1; border-radius: 9px; }
+    .drop { border: 2px dashed #abc9fe; border-radius: 12px; background: #f8fbff; padding: 28px; text-align: center; color: #3164b9; margin: 12px 0; }
+    .two { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 16px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { background: #edf5ff; text-align: left; font-size: 12px; padding: 10px 8px; color: #48668c; }
+    td { border-bottom: 1px solid #eaf0f8; padding: 10px 8px; font-size: 13px; }
+    .check { display: grid; grid-template-columns: 1fr auto; padding: 10px 0; border-bottom: 1px solid #eaf0f7; font-size: 13px; }
+    .crumb { color: #6b85a7; margin-bottom: 12px; font-size: 13px; }
+    .hide { display: none; }
+    .top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="side">
+      <strong>BASEINFRA</strong>
+      <small>ANÁLISES TÉCNICAS</small>
+      <nav class="nav">
+        <div class="on">Solicitações</div>
+        <div>Nova solicitação</div>
+      </nav>
+    </aside>
+    <main class="main">
+      <section id="lista">
+        <div class="top">
+          <div>
+            <h1>Solicitações</h1>
+            <p class="sub">Pastas por interessado e processo. As análises ficam organizadas por entrega.</p>
+          </div>
+          <button class="btn primary">＋ Nova solicitação</button>
+        </div>
+        <div class="grid">
+          <article class="card pasta">
+            <div class="row"><span>▣</span><span class="badge">PAC · Viabilidade</span></div>
+            <h3>Suzano S.A.</h3>
+            <div class="meta">Ecovias Capixaba<br>BR-101/ES · km 057+700</div>
+            <div class="row" style="margin-top:14px"><span class="meta">R00 · pendente</span><strong style="color:#1646ac">Abrir pasta →</strong></div>
+          </article>
+          <article class="card pasta">
+            <div class="row"><span>▣</span><span class="badge ok">POC · Executivo</span></div>
+            <h3>Fibria Celulose</h3>
+            <div class="meta">Ecovias do Araguaia<br>BR-153/TO · km 412+100</div>
+            <div class="row" style="margin-top:14px"><span class="meta">R01 · em análise</span><strong style="color:#1646ac">Abrir pasta →</strong></div>
+          </article>
+          <article class="card pasta">
+            <div class="row"><span>▣</span><span class="badge">PAN · Anuência</span></div>
+            <h3>Interligação Elétrica</h3>
+            <div class="meta">Arteris Fluminense<br>BR-101/RJ · km 088+050</div>
+            <div class="row" style="margin-top:14px"><span class="meta">R00 · pendente</span><strong style="color:#1646ac">Abrir pasta →</strong></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="nova" class="hide">
+        <h1>Nova Solicitação</h1>
+        <p class="sub">Cadastre o processo uma vez. As próximas entregas ficam na mesma pasta.</p>
+        <div class="stepper">
+          <div class="step on"><b>1</b>Dados gerais</div>
+          <div class="step"><b>2</b>Documentos</div>
+          <div class="step"><b>3</b>Conferir</div>
+        </div>
+        <div class="card">
+          <h2 style="margin:0 0 14px">Capa da análise</h2>
+          <div class="fields">
+            <div><label>Concessionária</label><select><option>Ecovias Capixaba</option></select></div>
+            <div><label>Tipo de análise</label><select><option>PAC — Viabilidade</option></select></div>
+            <div><label>Fase do projeto</label><select><option>Viabilidade</option></select></div>
+            <div><label>Interessado</label><input value="Suzano S.A." /></div>
+            <div><label>Rodovia</label><input value="BR-101/ES" /></div>
+            <div><label>Quilometragem</label><input value="057+700" /></div>
+          </div>
+          <p class="meta" style="margin-top:16px">Próxima etapa: documentos, com drop único ou por volume. Arquivo no volume errado não é recusado.</p>
+          <div class="row" style="margin-top:18px; justify-content:flex-end">
+            <button class="btn">Cancelar</button>
+            <button class="btn primary">Próxima etapa</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="volume" class="hide">
+        <div class="crumb">Solicitações / Suzano S.A. / Análise 01</div>
+        <h1>PAC — Análise 01</h1>
+        <p class="sub">Suzano S.A. · BR-101/ES · km 057+700 · Viabilidade</p>
+        <div class="stepper">
+          <div class="step done"><b>✓</b>Dados gerais</div>
+          <div class="step on"><b>2</b>Volume I</div>
+          <div class="step"><b>3</b>Volume II</div>
+          <div class="step"><b>4</b>Compatibilização</div>
+          <div class="step"><b>5</b>Ficha</div>
+        </div>
+        <div class="two">
+          <div class="card">
+            <div class="row"><strong>Volume I — Documentos</strong><span class="badge">Sem análise</span></div>
+            <div class="drop"><strong>Arraste arquivos aqui ou clique para selecionar</strong><br /><small>PDF, JPG, PNG, XLSX · o tipo errado de volume não é recusado</small></div>
+            <table>
+              <thead><tr><th>Arquivo</th><th>Organização</th></tr></thead>
+              <tbody>
+                <tr><td>01-ART-acesso.pdf<br /><span class="badge warn">Reconhecido como ART</span></td><td><span class="badge ok">Neste volume</span></td></tr>
+                <tr><td>Memorial_descritivo.pdf</td><td><span class="badge ok">Neste volume</span></td></tr>
+              </tbody>
+            </table>
+            <div style="margin-top:14px"><button class="btn primary">Analisar este volume</button></div>
+          </div>
+          <div class="card">
+            <strong>Checklist de identificação</strong>
+            <div class="check"><span>Requerimento</span><span class="badge">Não identificado</span></div>
+            <div class="check"><span>ART</span><span class="badge ok">Identificado</span></div>
+            <div class="check"><span>Memorial</span><span class="badge ok">Identificado</span></div>
+            <p class="meta" style="margin-top:12px">Documento no volume errado continua apresentado no processo. A ausência neste carregamento não prova ausência documental.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script>
+    const page = new URLSearchParams(location.search).get('p') || 'lista';
+    document.querySelectorAll('main > section').forEach((el) => el.classList.add('hide'));
+    document.getElementById(page)?.classList.remove('hide');
+  </script>
+</body>
+</html>

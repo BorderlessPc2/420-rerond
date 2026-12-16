@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { volumesDoTipo } from '../config/volumesAnalise'
-import { classificarArquivo, presencaDoVolume } from './classificarArquivoSurod'
+import { classificarArquivo, presencaDoVolume, rotearArquivo } from './classificarArquivoSurod'
 
 const volumes = volumesDoTipo('pac-viabilidade')
 
@@ -49,5 +49,31 @@ describe('classificarArquivo', () => {
     expect(presenca.find((item) => item.codigo === 'ART')?.apresentado).toBe(true)
     expect(presenca.find((item) => item.codigo === 'GEOMETRICO')).toBeUndefined()
     expect(presenca.find((item) => item.codigo === 'REQUERIMENTO')?.apresentado).toBe(false)
+  })
+
+  it('conta ART apresentada no volume certo mesmo se o arquivo caiu no volume errado', () => {
+    const presencaVol1 = presencaDoVolume(
+      volumes[0],
+      [{ nome: '01-ART-acesso.pdf' }],
+      volumes,
+    )
+    expect(presencaVol1.find((item) => item.codigo === 'ART')?.apresentado).toBe(true)
+  })
+})
+
+describe('rotearArquivo', () => {
+  it('com auto-rota manda ART solta no volume 2 para o volume 1 e marca inconsistência', () => {
+    const rota = rotearArquivo('01-ART-acesso.pdf', volumes, 'vol-2', true)
+    expect(rota.volumeId).toBe('vol-1')
+    expect(rota.volumeRecebidoId).toBe('vol-2')
+    expect(rota.inconsistente).toBe(true)
+    expect(rota.tipoDocumento).toBe('art')
+  })
+
+  it('sem auto-rota deixa no volume do drop e marca inconsistência', () => {
+    const rota = rotearArquivo('01-ART-acesso.pdf', volumes, 'vol-2', false)
+    expect(rota.volumeId).toBe('vol-2')
+    expect(rota.inconsistente).toBe(true)
+    expect(rota.volumeSugeridoId).toBe('vol-1')
   })
 })

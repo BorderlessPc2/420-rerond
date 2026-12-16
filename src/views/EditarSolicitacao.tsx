@@ -24,10 +24,12 @@ import { listOrganizacoes } from '../services/organizacao/organizacaoService'
 import type { Organizacao } from '../models/Organizacao'
 import { listTiposAnalise } from '../services/tipoAnalise/tipoAnaliseService'
 import { volumesDoTipo } from '../config/volumesAnalise'
-import { classificarArquivo } from '../utils/classificarArquivoSurod'
 import VolumesEtapaPanel from '../components/VolumesEtapaPanel'
 import DocumentoViewer from '../components/DocumentoViewer'
 import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
+import SolicitacaoFluxoStepper from '../components/solicitacao/SolicitacaoFluxoStepper'
+import FichaAnalisePanel from '../components/FichaAnalisePanel'
+import '../components/solicitacao/SolicitacaoFluxo.css'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import { podeEscrever } from '../config/platformAcesso'
 import './NovaSolicitacao.css'
@@ -70,9 +72,14 @@ export default function EditarSolicitacao() {
       tipoDocumento: TipoDocumentoAnexo
       tipoDocumentoLabel?: string
       volumeId?: string
+      organizacaoInconsistente?: boolean
     }>
   >([])
   const [ficha, setFicha] = useState<import('../models/Solicitacao').FichaAnalise | null>(null)
+  const [interessado, setInteressado] = useState('')
+  const [faseProjeto, setFaseProjeto] = useState('')
+  const [kilometragem, setKilometragem] = useState('')
+  const [etapaId, setEtapaId] = useState('dados')
   const [historico, setHistorico] = useState<
     Array<{ em: string; por?: string | null; resumo: string }>
   >([])
@@ -123,6 +130,9 @@ export default function EditarSolicitacao() {
         setConcessionariaId(sol.concessionariaId || '')
         setConcessionariaIdInicial(sol.concessionariaId || '')
         setObservacoes(sol.memorial || '')
+        setInteressado(sol.interessado || '')
+        setFaseProjeto(sol.faseProjeto || '')
+        setKilometragem(sol.kilometragem || '')
         setArquivosMeta(sol.arquivosMeta ?? [])
         setFicha(sol.fichaAnalise ?? null)
         setHistorico(sol.historicoEdicoes ?? [])
@@ -182,6 +192,9 @@ export default function EditarSolicitacao() {
         concessionariaId: concessionariaId || null,
         nomeConcessionaria: nomeOrg,
         memorial: observacoes.trim() || undefined,
+        interessado: interessado.trim() || undefined,
+        faseProjeto: faseProjeto.trim() || undefined,
+        kilometragem: kilometragem.trim() || undefined,
       })
       await appendHistoricoEdicao(
         id,
@@ -335,7 +348,7 @@ export default function EditarSolicitacao() {
           <ArrowLeft size={16} style={{ verticalAlign: 'middle', marginRight: 4 }} />
           Voltar
         </button>
-        <h1 style={{ margin: 0 }}>Editar solicitação</h1>
+        <h1 style={{ margin: 0 }}>{titulo || 'Editar solicitação'}</h1>
       </div>
 
       {error && <div className="error-message">{error}</div>}
@@ -346,7 +359,17 @@ export default function EditarSolicitacao() {
       )}
 
       <div className="nova-solicitacao-form">
-        <div className="form-section">
+        <SolicitacaoFluxoStepper
+          steps={[
+            { id: 'dados', label: 'Dados gerais' },
+            ...volumes.map((volume) => ({ id: volume.id, label: volume.nome })),
+            ...(volumes.length > 0 ? [{ id: 'compat', label: 'Compatibilização' }] : []),
+            { id: 'ficha', label: 'Ficha' },
+          ]}
+          currentId={etapaId}
+          onSelect={setEtapaId}
+        />
+        {etapaId === 'dados' && <div className="form-section">
           <h2 className="section-title">Dados</h2>
           <div className="form-group">
             <label htmlFor="edit-titulo">Título</label>
@@ -433,6 +456,28 @@ export default function EditarSolicitacao() {
               )}
             </div>
           </div>
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="edit-interessado">Interessado</label>
+              <input id="edit-interessado" value={interessado} onChange={(e) => setInteressado(e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="edit-fase">Fase</label>
+              <select id="edit-fase" value={faseProjeto} onChange={(e) => setFaseProjeto(e.target.value)}>
+                <option value="">Selecione...</option>
+                <option value="Viabilidade">Viabilidade</option>
+                <option value="Executivo">Executivo</option>
+                <option value="Regularização">Regularização</option>
+                <option value="Anuência">Anuência</option>
+                <option value="Implantação">Implantação</option>
+                <option value="Adequação">Adequação</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="edit-km">Quilometragem</label>
+              <input id="edit-km" value={kilometragem} onChange={(e) => setKilometragem(e.target.value)} placeholder="057+700" />
+            </div>
+          </div>
           <div className="form-group">
             <label htmlFor="edit-desc">Descrição</label>
             <textarea
@@ -459,29 +504,74 @@ export default function EditarSolicitacao() {
           >
             {saving ? 'Salvando...' : 'Salvar dados'}
           </button>
-        </div>
+        </div>}
 
-        {volumes.length > 0 && id && (
+        {volumes.length > 0 && id && etapaId !== 'dados' && etapaId !== 'ficha' && (
           <div className="form-section">
+            {etapaId === 'compat' && (
+              <div>
+                <h2 className="section-title">Compatibilização</h2>
+                <p className="fluxo-info">
+                  Cruza os volumes já analisados. Só rode depois de revisar cada etapa.
+                </p>
+                <button
+                  type="button"
+                  className="btn-submit"
+                  disabled={saving}
+                  onClick={() => {
+                    setSaving(true)
+                    void iniciarAnaliseSolicitacao(id, undefined, undefined, undefined, undefined, {
+                      tipo: 'compatibilizacao',
+                    })
+                      .then(() => setSuccess('Compatibilização enfileirada.'))
+                      .finally(() => setSaving(false))
+                  }}
+                >
+                  Executar compatibilização
+                </button>
+              </div>
+            )}
+            {etapaId !== 'compat' && (
             <VolumesEtapaPanel
               volumes={volumes}
-              arquivos={arquivosMeta.map((item) => ({ nome: item.nome, volumeId: item.volumeId }))}
+              arquivos={arquivosMeta.map((item) => ({
+                nome: item.nome,
+                volumeId: item.volumeId,
+                url: item.url,
+                tipoDocumento: item.tipoDocumento,
+                organizacaoInconsistente: item.organizacaoInconsistente,
+              }))}
               ficha={ficha}
               titulo={titulo}
               ocupado={saving}
-              onEnviar={async (volumeId, files) => {
-                const types: Record<string, TipoDocumentoAnexo> = {}
-                const volumeIds: Record<string, string> = {}
-                for (const file of files) {
-                  const key = getFileKey(file)
-                  volumeIds[key] = volumeId
-                  const classe = classificarArquivo(file.name, volumes, volumeId)
-                  if (classe.status === 'unico') types[key] = classe.tipoDocumento
-                }
-                const updated = await addArquivosSolicitacao(id, files, types, undefined, volumeIds)
+              volumeFoco={etapaId}
+              onEnviar={async (volumeId, files, extras) => {
+                const types = extras?.types ?? {}
+                const volumeIds = extras?.volumeIds ?? Object.fromEntries(files.map((file) => [getFileKey(file), volumeId]))
+                const updated = await addArquivosSolicitacao(
+                  id,
+                  files,
+                  types,
+                  undefined,
+                  volumeIds,
+                  extras?.flags,
+                )
                 setArquivosMeta(updated.arquivosMeta ?? [])
                 setHistorico(updated.historicoEdicoes ?? [])
                 setSuccess('Arquivos do volume adicionados.')
+              }}
+              onMoverArquivo={async (arquivo, destVolumeId) => {
+                if (!arquivo.url) return
+                const updated = await reclassifyArquivoSolicitacao(
+                  id,
+                  arquivo.url,
+                  arquivo.tipoDocumento ?? 'desconhecido',
+                  undefined,
+                  { volumeId: destVolumeId, organizacaoInconsistente: false },
+                )
+                setArquivosMeta(updated.arquivosMeta ?? [])
+                setHistorico(updated.historicoEdicoes ?? [])
+                setSuccess('Arquivo movido.')
               }}
               onAnalisarVolume={async (volume) => {
                 setSaving(true)
@@ -508,10 +598,30 @@ export default function EditarSolicitacao() {
                 }
               }}
             />
+            )}
           </div>
         )}
 
-        <div className="form-section">
+        {etapaId === 'ficha' && id && (
+          <div className="form-section">
+            <FichaAnalisePanel
+              solicitacaoId={id}
+              titulo={titulo}
+              fichaSalva={ficha}
+              identificacao={{
+                concessionaria: nomeConcessionaria,
+                tipoProjeto: tiposAnalise.find((tipo) => tipo.id === tipoAnaliseId)?.nome ?? tipoAnaliseId,
+                fase: faseProjeto,
+                interessado,
+                rodovia,
+                kilometragem,
+              }}
+              onSalva={setFicha}
+            />
+          </div>
+        )}
+
+        {etapaId === 'dados' && <div className="form-section">
           <h2 className="section-title">Arquivos</h2>
           <label>
             Buscar arquivo
@@ -689,9 +799,9 @@ export default function EditarSolicitacao() {
               </button>
             )}
           </div>
-        </div>
+        </div>}
 
-        {historico.length > 0 && (
+        {historico.length > 0 && etapaId === 'dados' && (
           <div className="form-section">
             <h2 className="section-title">Histórico de edições</h2>
             <ul style={{ margin: 0, paddingLeft: 18, color: '#4b5563', fontSize: 13 }}>

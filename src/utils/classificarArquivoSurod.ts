@@ -46,11 +46,34 @@ const TIPO_POR_CODIGO: Record<string, TipoDocumentoAnexo> = {
   PROPRIEDADE: 'documento_complementar',
 }
 
+export type ClassificacaoLivre =
+  | {
+      status: 'unico'
+      codigo: string
+      nome: string
+      tipoDocumento: TipoDocumentoAnexo
+      volumeId: string
+      volumeNome: string
+    }
+  | { status: 'ambiguo'; opcoes: Array<{ codigo: string; nome: string }> }
+  | { status: 'desconhecido' }
+
 export type ClassificacaoArquivo =
   | { status: 'unico'; codigo: string; nome: string; tipoDocumento: TipoDocumentoAnexo }
   | { status: 'outro_volume'; codigo: string; nome: string; volumeId: string; volumeNome: string }
   | { status: 'ambiguo'; opcoes: Array<{ codigo: string; nome: string }> }
   | { status: 'desconhecido' }
+
+export type RoteamentoArquivo = {
+  volumeId?: string
+  volumeRecebidoId?: string
+  tipoDocumento: TipoDocumentoAnexo
+  codigo?: string
+  inconsistente: boolean
+  volumeSugeridoId?: string
+  volumeSugeridoNome?: string
+  ambiguo?: Array<{ codigo: string; nome: string }>
+}
 
 function volumeDoCodigo(volumes: VolumeAnalise[], codigo: string): VolumeAnalise | null {
   return volumes.find((volume) => volume.documentosEsperados.some((item) => item.codigo === codigo)) ?? null
@@ -86,11 +109,10 @@ function codigosNoNome(nomeArquivo: string): string[] {
   return atalhoPorPalavra(nomeArquivo)
 }
 
-export function classificarArquivo(
+export function classificarArquivoLivre(
   nomeArquivo: string,
   volumes: VolumeAnalise[],
-  volumeId: string,
-): ClassificacaoArquivo {
+): ClassificacaoLivre {
   const hits = [...new Set(codigosNoNome(nomeArquivo))]
   const resolvidos = hits
     .map((codigo) => {
@@ -110,20 +132,76 @@ export function classificarArquivo(
     }
   }
   const { codigo, volume } = resolvidos[0]
-  if (volume.id !== volumeId) {
-    return {
-      status: 'outro_volume',
-      codigo,
-      nome: nomeDoCodigo(volumes, codigo),
-      volumeId: volume.id,
-      volumeNome: volume.nome,
-    }
-  }
   return {
     status: 'unico',
     codigo,
     nome: nomeDoCodigo(volumes, codigo),
     tipoDocumento: TIPO_POR_CODIGO[codigo] ?? 'desconhecido',
+    volumeId: volume.id,
+    volumeNome: volume.nome,
+  }
+}
+
+export function classificarArquivo(
+  nomeArquivo: string,
+  volumes: VolumeAnalise[],
+  volumeId: string,
+): ClassificacaoArquivo {
+  const livre = classificarArquivoLivre(nomeArquivo, volumes)
+  if (livre.status === 'desconhecido' || livre.status === 'ambiguo') return livre
+  if (livre.volumeId !== volumeId) {
+    return {
+      status: 'outro_volume',
+      codigo: livre.codigo,
+      nome: livre.nome,
+      volumeId: livre.volumeId,
+      volumeNome: livre.volumeNome,
+    }
+  }
+  return {
+    status: 'unico',
+    codigo: livre.codigo,
+    nome: livre.nome,
+    tipoDocumento: livre.tipoDocumento,
+  }
+}
+
+export function rotearArquivo(
+  nomeArquivo: string,
+  volumes: VolumeAnalise[],
+  volumeSolicitado: string | undefined,
+  autoRoute: boolean,
+): RoteamentoArquivo {
+  const livre = classificarArquivoLivre(nomeArquivo, volumes)
+  if (livre.status === 'ambiguo') {
+    return {
+      volumeId: volumeSolicitado,
+      volumeRecebidoId: volumeSolicitado,
+      tipoDocumento: 'desconhecido',
+      inconsistente: false,
+      ambiguo: livre.opcoes,
+    }
+  }
+  if (livre.status === 'desconhecido') {
+    return {
+      volumeId: volumeSolicitado,
+      volumeRecebidoId: volumeSolicitado,
+      tipoDocumento: 'desconhecido',
+      inconsistente: false,
+    }
+  }
+  const sugerido = livre.volumeId
+  const drop = volumeSolicitado
+  const inconsistente = Boolean(drop && drop !== sugerido)
+  const volumeId = autoRoute ? sugerido : (drop || sugerido)
+  return {
+    volumeId,
+    volumeRecebidoId: drop,
+    tipoDocumento: livre.tipoDocumento,
+    codigo: livre.codigo,
+    inconsistente,
+    volumeSugeridoId: sugerido,
+    volumeSugeridoNome: livre.volumeNome,
   }
 }
 
@@ -145,8 +223,8 @@ export function presencaDoVolume(
 ): PresencaDocumento[] {
   const apresentados = new Set<string>()
   for (const arquivo of arquivos) {
-    const classe = classificarArquivo(arquivo.nome, volumes, volume.id)
-    if (classe.status === 'unico') apresentados.add(classe.codigo)
+    const livre = classificarArquivoLivre(arquivo.nome, volumes)
+    if (livre.status === 'unico') apresentados.add(livre.codigo)
   }
   return volume.documentosEsperados.map((documento) => ({
     codigo: documento.codigo,

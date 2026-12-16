@@ -26,6 +26,10 @@ export const CAMPOS_SOLICITACAO_LISTA = [
   'analiseRetryBlockedUntil',
   'processoId',
   'numeroRevisao',
+  'interessado',
+  'faseProjeto',
+  'kilometragem',
+  'rodovia',
 ] as const
 
 export const CAMPOS_SOLICITACAO_METRICAS = [
@@ -65,6 +69,10 @@ export type SolicitacaoListaItem = {
   analiseRetryBlockedUntil?: Date | null
   processoId?: string | null
   numeroRevisao?: string | null
+  interessado?: string | null
+  faseProjeto?: string | null
+  kilometragem?: string | null
+  rodovia?: string | null
   temRelatorio: boolean
   analiseErroCodigo?: string | null
   analiseTelemetry?: Solicitacao['analiseTelemetry']

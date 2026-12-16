@@ -261,17 +261,6 @@ export default function Solicitacoes() {
     })
   }
 
-  const getTipoObraLabel = (tipo: string) => {
-    const tipos: Record<string, string> = {
-      duplicacao: 'Duplicação',
-      recapeamento: 'Recapeamento',
-      reforma: 'Reforma',
-      construcao: 'Construção',
-      manutencao: 'Manutenção',
-    }
-    return tipos[tipo] || tipo
-  }
-
   const buildRelatorioAberto = (solicitacao: SolicitacaoWithFiles) => ({
     solicitacaoId: solicitacao.id!,
     relatorio: solicitacao.relatorioIA || '',
@@ -631,7 +620,7 @@ export default function Solicitacoes() {
                   <div className="solicitacao-card-inner">
                     <header className="solicitacao-header">
                       <div className="solicitacao-title-wrap">
-                        <h3>{solicitacao.titulo}</h3>
+                        <h3>{solicitacao.interessado || solicitacao.titulo}</h3>
                         {solicitacao.nomeConcessionaria && (
                           <p className="solicitacao-concessionaria">{solicitacao.nomeConcessionaria}</p>
                         )}
@@ -650,13 +639,17 @@ export default function Solicitacoes() {
                     </header>
 
                     <div className="solicitacao-meta">
-                      <span className="solicitacao-meta-chip">
-                        <FileText size={14} aria-hidden />
-                        {getTipoObraLabel(solicitacao.tipoObra)}
-                      </span>
+                      {(tipoAnaliseLabel || solicitacao.faseProjeto) && (
+                        <span className="solicitacao-meta-chip">
+                          <FileText size={14} aria-hidden />
+                          {[tipoAnaliseLabel, solicitacao.faseProjeto].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
                       <span className="solicitacao-meta-chip">
                         <MapPin size={14} aria-hidden />
-                        {solicitacao.localizacao}
+                        {[solicitacao.rodovia || solicitacao.localizacao, solicitacao.kilometragem ? `km ${solicitacao.kilometragem}` : null]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                       <span className="solicitacao-meta-chip">
                         <Calendar size={14} aria-hidden />
@@ -737,7 +730,7 @@ export default function Solicitacoes() {
                           title="Editar dados e arquivos"
                         >
                           <Pencil size={16} aria-hidden />
-                          Editar
+                          Abrir pasta
                         </button>}
                         {podeMostrarRelatorio(solicitacao) ? (
                           <button

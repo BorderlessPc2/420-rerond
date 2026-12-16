@@ -1,0 +1,172 @@
+.fluxo-stepper {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0 0 20px;
+}
+
+.fluxo-step {
+  flex: 1;
+  min-width: 110px;
+  border: 1px solid #d1e0fa;
+  background: #fff;
+  border-radius: 11px;
+  padding: 10px 8px;
+  color: #647e9e;
+  text-align: center;
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fluxo-step b {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #edf3ff;
+  color: #3566c1;
+  margin-right: 7px;
+}
+
+.fluxo-step.is-active {
+  background: #e7f0ff;
+  border-color: #8baef9;
+  color: #1646ac;
+}
+
+.fluxo-step.is-active b {
+  background: #2360d8;
+  color: #fff;
+}
+
+.fluxo-step.is-done b {
+  background: #dff7e9;
+  color: #16865c;
+}
+
+.fluxo-two-pane {
+  display: grid;
+  grid-template-columns: minmax(320px, 1.1fr) minmax(280px, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.fluxo-dropzone {
+  border: 2px dashed #abc9fe;
+  border-radius: 12px;
+  min-height: 120px;
+  background: #f8fbff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 16px;
+  cursor: pointer;
+  text-align: center;
+  color: #3164b9;
+  padding: 16px;
+}
+
+.fluxo-dropzone.is-dragging {
+  background: #dbebff;
+  border-color: #205bdb;
+}
+
+.fluxo-dropzone strong {
+  font-size: 14px;
+}
+
+.fluxo-dropzone small {
+  font-size: 12px;
+  color: #8a9fbd;
+}
+
+.fluxo-filetable {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.fluxo-filetable th {
+  color: #48668c;
+  background: #edf5ff;
+  text-align: left;
+  font-size: 12px;
+  padding: 10px 8px;
+}
+
+.fluxo-filetable td {
+  border-bottom: 1px solid #eaf0f8;
+  padding: 10px 8px;
+  font-size: 13px;
+  vertical-align: top;
+}
+
+.fluxo-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 30px;
+  background: #e9f1ff;
+  color: #2454b5;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.fluxo-badge.is-ok {
+  background: #e0f9ed;
+  color: #10794e;
+}
+
+.fluxo-badge.is-warn {
+  background: #fff3d9;
+  color: #a96b12;
+}
+
+.fluxo-checklist {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  border-bottom: 1px solid #eaf0f7;
+  padding: 10px 0;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.fluxo-info {
+  padding: 12px 14px;
+  border: 1px solid #bbd6ff;
+  border-radius: 10px;
+  background: #edf5ff;
+  color: #2457a8;
+  font-size: 13px;
+  margin: 12px 0;
+}
+
+.fluxo-buttonbar {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #e3ebf9;
+}
+
+.volumes-etapa {
+  display: grid;
+  gap: 12px;
+}
+
+.volumes-etapa-bloco header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 900px) {
+  .fluxo-two-pane {
+    grid-template-columns: 1fr;
+  }
+}

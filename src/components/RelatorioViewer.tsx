@@ -4,8 +4,7 @@ import type { AnaliseEtapa, ArquivoMeta, ConferenciaInput, DadosExtraidosAnalise
 import { volumesDoTipo } from '../config/volumesAnalise'
 import { getFileKey } from '../config/tiposDocumento'
 import { listTiposAnalise } from '../services/tipoAnalise/tipoAnaliseService'
-import { addArquivosSolicitacao } from '../services/solicitacao/solicitacaoService'
-import { classificarArquivo } from '../utils/classificarArquivoSurod'
+import { addArquivosSolicitacao, reclassifyArquivoSolicitacao } from '../services/solicitacao/solicitacaoService'
 import FichaAnalisePanel from './FichaAnalisePanel'
 import VolumesEtapaPanel from './VolumesEtapaPanel'
 import type { TipoAnalise } from '../models/TipoAnalise'
@@ -346,21 +345,40 @@ export default function RelatorioViewer({
           {solicitacaoId && volumes.length > 0 && (
             <VolumesEtapaPanel
               volumes={volumes}
-              arquivos={arquivosAtuais.map((item) => ({ nome: item.nome, volumeId: item.volumeId }))}
+              arquivos={arquivosAtuais.map((item) => ({
+                nome: item.nome,
+                volumeId: item.volumeId,
+                url: item.url,
+                tipoDocumento: item.tipoDocumento,
+                organizacaoInconsistente: item.organizacaoInconsistente,
+              }))}
               ficha={fichaAtual}
               titulo={titulo}
               somenteLeitura={somenteLeitura || visualizandoHistorico}
               ocupado={ocupado}
-              onEnviar={async (volumeId, files) => {
-                const types: Record<string, ArquivoMeta['tipoDocumento']> = {}
-                const volumeIds: Record<string, string> = {}
-                for (const file of files) {
-                  const key = getFileKey(file)
-                  volumeIds[key] = volumeId
-                  const classe = classificarArquivo(file.name, volumes, volumeId)
-                  if (classe.status === 'unico') types[key] = classe.tipoDocumento
-                }
-                const atualizado = await addArquivosSolicitacao(solicitacaoId, files, types, undefined, volumeIds)
+              onEnviar={async (volumeId, files, extras) => {
+                const types = extras?.types ?? {}
+                const volumeIds = extras?.volumeIds ?? Object.fromEntries(files.map((file) => [getFileKey(file), volumeId]))
+                const atualizado = await addArquivosSolicitacao(
+                  solicitacaoId,
+                  files,
+                  types,
+                  undefined,
+                  volumeIds,
+                  extras?.flags,
+                )
+                setArquivosAtuais(atualizado.arquivosMeta ?? [])
+                onRelatorioAtualizado?.(atualizado)
+              }}
+              onMoverArquivo={async (arquivo, destVolumeId) => {
+                if (!arquivo.url) return
+                const atualizado = await reclassifyArquivoSolicitacao(
+                  solicitacaoId,
+                  arquivo.url,
+                  arquivo.tipoDocumento ?? 'desconhecido',
+                  undefined,
+                  { volumeId: destVolumeId, organizacaoInconsistente: false },
+                )
                 setArquivosAtuais(atualizado.arquivosMeta ?? [])
                 onRelatorioAtualizado?.(atualizado)
               }}

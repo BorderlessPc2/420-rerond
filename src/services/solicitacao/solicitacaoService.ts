@@ -94,6 +94,8 @@ const parseArquivosMeta = (value: unknown): ArquivoMeta[] => {
         tamanhoBytes: typeof raw.tamanhoBytes === 'number' ? raw.tamanhoBytes : undefined,
         uploadedAt: raw.uploadedAt ? String(raw.uploadedAt) : undefined,
         volumeId: raw.volumeId ? String(raw.volumeId) : undefined,
+        volumeRecebidoId: raw.volumeRecebidoId ? String(raw.volumeRecebidoId) : undefined,
+        organizacaoInconsistente: raw.organizacaoInconsistente === true,
       }
     })
     .filter((item) => item.url)
@@ -359,11 +361,17 @@ const formatStorageUploadError = (error: unknown): string => {
   return 'Não foi possível enviar os arquivos para o Firebase Storage.'
 }
 
+export type ArquivoUploadFlags = Record<
+  string,
+  { volumeRecebidoId?: string; organizacaoInconsistente?: boolean }
+>
+
 const uploadSolicitacaoFiles = async (
   solicitacaoId: string,
   files: File[],
   fileDocumentTypes?: Record<string, TipoDocumentoAnexo>,
   fileVolumeIds?: Record<string, string>,
+  fileFlags?: ArquivoUploadFlags,
 ): Promise<{ urls: string[]; metas: ArquivoMeta[] }> => {
   await ensureAuthenticatedUpload()
 
@@ -380,6 +388,7 @@ const uploadSolicitacaoFiles = async (
       })
       const url = await getDownloadURL(snapshot.ref)
       const fileKey = `${file.name}-${file.size}-${file.lastModified}`
+      const flags = fileFlags?.[fileKey]
       const meta: ArquivoMeta = {
         url,
         nome: file.name,
@@ -388,6 +397,8 @@ const uploadSolicitacaoFiles = async (
         tamanhoBytes: file.size,
         uploadedAt: new Date().toISOString(),
         volumeId: fileVolumeIds?.[fileKey],
+        volumeRecebidoId: flags?.volumeRecebidoId,
+        organizacaoInconsistente: flags?.organizacaoInconsistente,
       }
       return { url, meta }
     } catch (error: unknown) {
@@ -456,6 +467,7 @@ export const createSolicitacao = async (
   fileDocumentTypes?: Record<string, TipoDocumentoAnexo>,
   fileDocumentLabels?: Record<string, string>,
   fileVolumeIds?: Record<string, string>,
+  fileFlags?: ArquivoUploadFlags,
 ): Promise<string> => {
   let createdId: string | null = null
 
@@ -472,6 +484,7 @@ export const createSolicitacao = async (
       files,
       fileDocumentTypes,
       fileVolumeIds,
+      fileFlags,
     )
     const arquivosMeta = arquivosMetaRaw.map((meta, index) => {
       const file = files[index]
@@ -540,6 +553,10 @@ const mapSolicitacaoLista = (id: string, data: DocumentData): SolicitacaoListaIt
     analiseRetryBlockedUntil: toDate(data.analiseRetryBlockedUntil) ?? null,
     processoId: data.processoId != null ? String(data.processoId) : null,
     numeroRevisao: data.numeroRevisao != null ? String(data.numeroRevisao) : null,
+    interessado: data.interessado != null ? String(data.interessado) : null,
+    faseProjeto: data.faseProjeto != null ? String(data.faseProjeto) : null,
+    kilometragem: data.kilometragem != null ? String(data.kilometragem) : null,
+    rodovia: data.rodovia != null ? String(data.rodovia) : null,
     temRelatorio: false,
     analiseErroCodigo: data.analiseErroCodigo != null ? String(data.analiseErroCodigo) : null,
     analiseTelemetry: data.analiseTelemetry as Solicitacao['analiseTelemetry'],
@@ -701,12 +718,19 @@ export const addArquivosSolicitacao = async (
   fileDocumentTypes?: Record<string, TipoDocumentoAnexo>,
   fileDocumentLabels?: Record<string, string>,
   fileVolumeIds?: Record<string, string>,
+  fileFlags?: ArquivoUploadFlags,
 ): Promise<SolicitacaoWithFiles> => {
   const atual = await getSolicitacaoById(id)
   if (!atual) throw new Error('Solicitação não encontrada')
   if (files.length === 0) return atual
 
-  const { urls, metas } = await uploadSolicitacaoFiles(id, files, fileDocumentTypes, fileVolumeIds)
+  const { urls, metas } = await uploadSolicitacaoFiles(
+    id,
+    files,
+    fileDocumentTypes,
+    fileVolumeIds,
+    fileFlags,
+  )
   const metasComLabel = metas.map((meta) => {
     const key = Object.keys(fileDocumentLabels ?? {}).find((k) =>
       k.startsWith(meta.nome),
@@ -818,6 +842,7 @@ export const reclassifyArquivoSolicitacao = async (
   arquivoUrl: string,
   tipoDocumento: TipoDocumentoAnexo,
   tipoDocumentoLabel?: string,
+  volume?: { volumeId?: string; organizacaoInconsistente?: boolean },
 ): Promise<SolicitacaoWithFiles> => {
   const atual = await getSolicitacaoById(id)
   if (!atual) throw new Error('Solicitação não encontrada')
@@ -829,6 +854,10 @@ export const reclassifyArquivoSolicitacao = async (
           tipoDocumento,
           tipoDocumentoLabel:
             tipoDocumento === 'outro' ? tipoDocumentoLabel?.trim() || meta.tipoDocumentoLabel : undefined,
+          ...(volume?.volumeId != null ? { volumeId: volume.volumeId } : {}),
+          ...(volume?.organizacaoInconsistente != null
+            ? { organizacaoInconsistente: volume.organizacaoInconsistente }
+            : {}),
         }
       : meta,
   )

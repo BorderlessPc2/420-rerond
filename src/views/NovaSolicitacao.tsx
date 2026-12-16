@@ -26,7 +26,9 @@ import type { ConcessionariaPerfil } from '../models/ConcessionariaPerfil'
 import { listTiposAnalise } from '../services/tipoAnalise/tipoAnaliseService'
 import type { TipoAnalise } from '../models/TipoAnalise'
 import { volumesDoTipo } from '../config/volumesAnalise'
-import { classificarArquivo, presencaDoVolume, tipoDocumentoDoCodigo } from '../utils/classificarArquivoSurod'
+import { classificarArquivo, presencaDoVolume, rotearArquivo, tipoDocumentoDoCodigo } from '../utils/classificarArquivoSurod'
+import SolicitacaoFluxoStepper from '../components/solicitacao/SolicitacaoFluxoStepper'
+import '../components/solicitacao/SolicitacaoFluxo.css'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import { podeEscrever } from '../config/platformAcesso'
 import {
@@ -146,6 +148,11 @@ export default function NovaSolicitacao() {
   const [isDragging, setIsDragging] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [passo, setPasso] = useState<'dados' | 'docs' | 'conferir'>('dados')
+  const [autoRoute, setAutoRoute] = useState(true)
+  const [fileFlags, setFileFlags] = useState<
+    Record<string, { volumeRecebidoId?: string; organizacaoInconsistente?: boolean }>
+  >({})
   const volumes = useMemo(
     () => volumesDoTipo(
       formData.tipoAnaliseId,
@@ -369,28 +376,38 @@ export default function NovaSolicitacao() {
     })
 
     const aceitos: File[] = []
+    const avisos: string[] = []
     for (const file of validFiles) {
       const key = getFileKey(file)
-      if (volumeId && volumes.length > 0) {
-        const classe = classificarArquivo(file.name, volumes, volumeId)
-        if (classe.status === 'outro_volume') {
-          setError(`${file.name} é ${classe.nome} e pertence a ${classe.volumeNome}.`)
-          continue
+      if (volumes.length > 0) {
+        const rota = rotearArquivo(file.name, volumes, volumeId, autoRoute)
+        if (rota.volumeId) {
+          setFileVolumeIds((prev) => ({ ...prev, [key]: rota.volumeId! }))
         }
-        setFileVolumeIds((prev) => ({ ...prev, [key]: volumeId }))
-        if (classe.status === 'unico') {
-          setFileDocumentTypes((prev) => ({ ...prev, [key]: classe.tipoDocumento }))
-          setFileDocumentSelectValues((prev) => ({ ...prev, [key]: classe.tipoDocumento }))
-        } else if (classe.status === 'ambiguo') {
-          setFileDocumentTypes((prev) => ({ ...prev, [key]: 'desconhecido' }))
-        } else {
-          setFileDocumentTypes((prev) => ({ ...prev, [key]: prev[key] ?? 'desconhecido' }))
+        setFileDocumentTypes((prev) => ({ ...prev, [key]: rota.tipoDocumento }))
+        if (rota.tipoDocumento !== 'desconhecido') {
+          setFileDocumentSelectValues((prev) => ({ ...prev, [key]: rota.tipoDocumento }))
+        }
+        setFileFlags((prev) => ({
+          ...prev,
+          [key]: {
+            volumeRecebidoId: rota.volumeRecebidoId,
+            organizacaoInconsistente: rota.inconsistente,
+          },
+        }))
+        if (rota.inconsistente && rota.volumeSugeridoNome) {
+          avisos.push(
+            autoRoute
+              ? `${file.name} parece ${rota.volumeSugeridoNome} e foi redistribuído.`
+              : `${file.name} parece ${rota.volumeSugeridoNome}, mas ficou neste volume.`,
+          )
         }
       } else {
         setFileDocumentTypes((prev) => ({ ...prev, [key]: prev[key] ?? 'desconhecido' }))
       }
       aceitos.push(file)
     }
+    if (avisos.length) setError(avisos.join(' '))
     setFiles((prev) => [...prev, ...aceitos])
   }
 
@@ -422,6 +439,11 @@ export default function NovaSolicitacao() {
         const key = getFileKey(removed)
         setFileDocumentTypes((types) => {
           const next = { ...types }
+          delete next[key]
+          return next
+        })
+        setFileFlags((flags) => {
+          const next = { ...flags }
           delete next[key]
           return next
         })
@@ -519,6 +541,7 @@ export default function NovaSolicitacao() {
         fileDocumentTypes,
         fileDocumentLabels,
         fileVolumeIds,
+        fileFlags,
       )
 
       if (formData.processoId) {
@@ -553,6 +576,32 @@ export default function NovaSolicitacao() {
     navigate('/solicitacoes')
   }
 
+  const validarDados = () => {
+    if (!formData.concessionariaSelect.trim()) return 'Selecione a concessionária.'
+    if (!formData.faseProjeto.trim()) return 'Selecione a fase do projeto.'
+    if (!formData.interessado.trim()) return 'Informe o interessado.'
+    if (!formData.rodovia.trim()) return 'Informe a rodovia.'
+    if (!formData.tipoAnaliseId.trim()) return 'Selecione o tipo de análise (ocupação, acesso, PAC ou Outro).'
+    if (
+      (formData.tipoAnaliseId === 'outro' ||
+        tiposAnalise.find((t) => t.id === formData.tipoAnaliseId)?.categoria === 'outro') &&
+      !formData.tipoAnaliseDescricao.trim()
+    ) {
+      return 'Descreva o tipo de análise quando usar Outro.'
+    }
+    return null
+  }
+
+  const irParaDocs = () => {
+    const falha = validarDados()
+    if (falha) {
+      setError(falha)
+      return
+    }
+    setError(null)
+    setPasso('docs')
+  }
+
   const openCadastroConcessionaria = () => {
     setShowCadastroModal(true)
   }
@@ -583,14 +632,33 @@ export default function NovaSolicitacao() {
         onConfirm={confirmCadastroConcessionaria}
       />
       <form onSubmit={handleSubmit} className="nova-solicitacao-form">
-        {formData.processoId ? (
+        <SolicitacaoFluxoStepper
+          steps={[
+            { id: 'dados', label: 'Dados gerais' },
+            { id: 'docs', label: 'Documentos' },
+            { id: 'conferir', label: 'Conferir' },
+          ]}
+          currentId={passo}
+          onSelect={(id) => {
+            if (id !== 'dados') {
+              const falha = validarDados()
+              if (falha) {
+                setError(falha)
+                return
+              }
+            }
+            setError(null)
+            setPasso(id as typeof passo)
+          }}
+        />
+        {passo === 'dados' && formData.processoId ? (
           <div className="form-section" style={{ borderLeft: '3px solid var(--primary, #1a5f4a)', paddingLeft: '1rem' }}>
             <p style={{ margin: 0, fontSize: '0.95rem' }}>
               Vinculado ao processo · revisão <strong>{formData.numeroRevisao || 'R00'}</strong>
             </p>
           </div>
         ) : null}
-        <div className="form-section">
+        {passo === 'dados' && <div className="form-section">
           <h2 className="section-title">Capa da análise</h2>
           <div className="form-row">
             <div className="form-group">
@@ -657,6 +725,10 @@ export default function NovaSolicitacao() {
                 <option value="">Selecione...</option>
                 <option value="Viabilidade">Viabilidade</option>
                 <option value="Executivo">Executivo</option>
+                <option value="Regularização">Regularização</option>
+                <option value="Anuência">Anuência</option>
+                <option value="Implantação">Implantação</option>
+                <option value="Adequação">Adequação</option>
               </select>
             </div>
             <div className="form-group">
@@ -669,17 +741,59 @@ export default function NovaSolicitacao() {
               <label htmlFor="rodovia">Rodovia</label>
               <input id="rodovia" name="rodovia" value={formData.rodovia} onChange={handleInputChange} placeholder="Ex: BR-101" />
             </div>
+            <div className="form-group">
+              <label htmlFor="kilometragem">Quilometragem</label>
+              <input id="kilometragem" name="kilometragem" value={formData.kilometragem} onChange={handleInputChange} placeholder="Ex: 057+700" />
+            </div>
           </div>
-        </div>
+          <div className="form-group">
+            <label htmlFor="descricao">Observações iniciais (opcional)</label>
+            <textarea
+              id="descricao"
+              name="descricao"
+              value={formData.descricao}
+              onChange={handleInputChange}
+              placeholder="Objeto, localização, peculiaridades da entrega..."
+              rows={2}
+            />
+          </div>
+        </div>}
 
-        <div className="form-section">
-          <h2 className="section-title">{volumes.length > 0 ? 'Arquivos por volume' : 'Documentos'}</h2>
+        {passo === 'docs' && <div className="form-section">
+          <h2 className="section-title">{volumes.length > 0 ? 'Documentos da entrega' : 'Documentos'}</h2>
+          {volumes.length > 0 && (
+            <>
+              <label className="fluxo-checklist" style={{ border: 0 }}>
+                <span>Distribuir automaticamente pelo volume correspondente</span>
+                <input type="checkbox" checked={autoRoute} onChange={(e) => setAutoRoute(e.target.checked)} />
+              </label>
+              <div
+                className={`fluxo-dropzone ${isDragging ? 'is-dragging' : ''}`}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload size={32} />
+                <strong>Entrega sem pastas — arraste todos os arquivos aqui</strong>
+                <small>A classificação sugere o volume. A desorganização original fica registrada.</small>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".pdf,.jpg,.jpeg,.png,.xlsx"
+                onChange={handleFileInputChange}
+                style={{ display: 'none' }}
+              />
+            </>
+          )}
           {volumes.length > 0 && volumes.map((volume) => {
             const doVolume = files.filter((file) => fileVolumeIds[getFileKey(file)] === volume.id)
-            const presenca = presencaDoVolume(volume, doVolume.map((file) => ({ nome: file.name })), volumes)
+            const presenca = presencaDoVolume(volume, files.map((file) => ({ nome: file.name })), volumes)
             return (
               <div key={volume.id} style={{ marginBottom: 16 }}>
-                <h3>{volume.nome}</h3>
+                <h3>{volume.nome} <small>({doVolume.length} arquivo(s))</small></h3>
                 <ul>
                   {presenca.map((item) => (
                     <li key={item.codigo}>
@@ -821,21 +935,27 @@ export default function NovaSolicitacao() {
               })}
             </div>
           )}
-        </div>
+        </div>}
 
-        <div className="form-section">
-          <div className="form-group">
-            <label htmlFor="descricao">Descrição</label>
-            <textarea
-              id="descricao"
-              name="descricao"
-              value={formData.descricao}
-              onChange={handleInputChange}
-              placeholder="Opcional"
-              rows={2}
-            />
+        {passo === 'conferir' && (
+          <div className="form-section">
+            <h2 className="section-title">Conferir antes de criar</h2>
+            <p className="fluxo-info">
+              {formData.interessado} · {formData.nomeConcessionaria || formData.concessionariaSelect} · {formData.rodovia}
+              {formData.kilometragem ? ` · km ${formData.kilometragem}` : ''} · {formData.faseProjeto}
+            </p>
+            {volumes.map((volume) => {
+              const doVolume = files.filter((file) => fileVolumeIds[getFileKey(file)] === volume.id)
+              return (
+                <p key={volume.id}>
+                  <strong>{volume.nome}:</strong>{' '}
+                  {doVolume.length ? doVolume.map((file) => file.name).join(', ') : 'nenhum arquivo'}
+                </p>
+              )
+            })}
+            {volumes.length === 0 && <p>{files.length} arquivo(s) na entrega.</p>}
           </div>
-        </div>
+        )}
 
         {error && (
           <div className="form-error" role="alert">
@@ -843,22 +963,31 @@ export default function NovaSolicitacao() {
           </div>
         )}
 
-        {/* Botões de Ação */}
         <div className="form-actions">
           <button
             type="button"
             className="btn-cancelar"
-            onClick={handleCancel}
+            onClick={passo === 'dados' ? handleCancel : () => setPasso(passo === 'conferir' ? 'docs' : 'dados')}
           >
-            Cancelar
+            {passo === 'dados' ? 'Cancelar' : 'Etapa anterior'}
           </button>
-          <button
-            type="submit"
-            className="btn-criar"
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? 'Salvando...' : 'Criar Solicitação'}
-          </button>
+          {passo !== 'conferir' ? (
+            <button
+              type="button"
+              className="btn-criar"
+              onClick={() => (passo === 'dados' ? irParaDocs() : setPasso('conferir'))}
+            >
+              Próxima etapa
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="btn-criar"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? 'Salvando...' : 'Criar processo e Análise 01'}
+            </button>
+          )}
         </div>
       </form>
     </div>

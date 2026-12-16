@@ -31,6 +31,10 @@ export interface ArquivoMeta {
   tipoDocumentoLabel?: string
   /** Volume da entrega (pac-viabilidade, poc, …). */
   volumeId?: string
+  /** Volume em que o analista soltou o arquivo, antes da auto-rota. */
+  volumeRecebidoId?: string
+  /** Documento reconhecido em volume diferente do drop ou da entrega misturada. */
+  organizacaoInconsistente?: boolean
   mimeType?: string
   tamanhoBytes?: number
   uploadedAt?: string

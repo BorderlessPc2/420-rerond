@@ -28,6 +28,10 @@ const CAMPOS_LISTA = [
   "analiseRetryBlockedUntil",
   "processoId",
   "numeroRevisao",
+  "interessado",
+  "faseProjeto",
+  "kilometragem",
+  "rodovia",
 ] as const;
 
 const CAMPOS_METRICAS = [
