@@ -5,7 +5,7 @@ Registro do que entrou no cronograma neste dia: avisos por importância no dashb
 Produto: https://base-infra.web.app  
 Projeto Firebase: `rerond-c747b`  
 Branch: `main`  
-Commit de produto: preenchido no commit de documentação seguinte.
+Commit de produto: `c0e2865`
 
 ---
 
@@ -90,7 +90,7 @@ docs/prints-2026-12-17/
 | Ação | Detalhe |
 |------|---------|
 | Branch | `main` |
-| Commit de produto | no commit seguinte |
+| Commit de produto | `c0e2865` |
 | Hosting | `npm run firebase:deploy:hosting` nesta entrega |
 | Regras | sem mudança |
 | Functions | não entram nesta entrega |
