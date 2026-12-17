@@ -20,6 +20,7 @@ import {
   ordenacaoSugeridaFila,
   resumoSemana,
   salvarFilaSemana,
+  type EventoDiaCronograma,
 } from '../services/gestaoCronograma'
 import {
   atualizarMarcoCronograma,
@@ -39,11 +40,16 @@ import GestaoLoadingSkeleton from '../components/gestao/GestaoLoadingSkeleton'
 import InputDataGestao from '../components/gestao/InputDataGestao'
 import type { GestaoContext } from './GestaoContratoDetalhe'
 import { formatarDataGestao } from './gestaoUi'
-import { classificarPrazo } from '../utils/gestaoPrioridades'
+import { classificarImportanciaPorData, classificarPrazo, ROTULO_IMPORTANCIA, type ImportanciaGestao } from '../utils/gestaoPrioridades'
 import { gestaoSaveFeedback, type GestaoSaveState } from '../utils/gestaoSaveFeedback'
 import { baixarPdfCronogramaSemana } from '../services/relatorio/gerarPdfCronograma'
 
 const SEMANA_PARAM = 'semana'
+
+function importanciaDoEvento(ev: EventoDiaCronograma, iso: string, hoje: string): ImportanciaGestao {
+  if (ev.tipo === 'previsao') return classificarImportanciaPorData(ev.protocolo.previsao, hoje)
+  return classificarImportanciaPorData(iso, hoje, { urgente: /cobrar/i.test(ev.titulo) })
+}
 
 export default function GestaoCronograma() {
   const { contratoId = '' } = useParams()
@@ -83,6 +89,9 @@ export default function GestaoCronograma() {
   const [datasSugestao, setDatasSugestao] = useState<Record<string, string>>({})
   const [exportandoPdf, setExportandoPdf] = useState(false)
   const [diaEscolhido, setDiaEscolhido] = useState<string | null>(null)
+  const [filtroTipo, setFiltroTipo] = useState<'todos' | 'previsao' | 'marco'>('todos')
+  const [filtroImp, setFiltroImp] = useState<'todas' | ImportanciaGestao>('todas')
+  const [salvandoEvento, setSalvandoEvento] = useState(false)
 
   const dashboardConfig = useMemo(
     () => mesclarDashboardConfig(contrato?.dashboardConfig, contrato?.statusPersonalizados),
@@ -108,10 +117,13 @@ export default function GestaoCronograma() {
   )
   const termoCronograma = buscaCronograma.trim().toLocaleLowerCase('pt-BR')
   const filaVisivel = useMemo(
-    () => (termoCronograma
-      ? filaProtocolos.filter((item) => item.titulo.toLocaleLowerCase('pt-BR').includes(termoCronograma))
-      : filaProtocolos),
-    [filaProtocolos, termoCronograma],
+    () =>
+      filaProtocolos.filter((item) => {
+        if (termoCronograma && !item.titulo.toLocaleLowerCase('pt-BR').includes(termoCronograma)) return false
+        if (filtroImp === 'todas') return true
+        return classificarImportanciaPorData(item.previsao, hoje) === filtroImp
+      }),
+    [filaProtocolos, termoCronograma, filtroImp, hoje],
   )
 
   useEffect(() => {
@@ -171,9 +183,11 @@ export default function GestaoCronograma() {
   )
   const eventoCombina = (titulo: string) => !termoCronograma || titulo.toLocaleLowerCase('pt-BR').includes(termoCronograma)
   const eventosDoDia = (iso: string) =>
-    (agenda[iso] ?? []).filter((ev) =>
-      eventoCombina(ev.tipo === 'previsao' ? ev.protocolo.titulo : `${ev.protocoloTitulo} ${ev.titulo}`),
-    )
+    (agenda[iso] ?? []).filter((ev) => {
+      if (filtroTipo !== 'todos' && ev.tipo !== filtroTipo) return false
+      if (filtroImp !== 'todas' && importanciaDoEvento(ev, iso, hoje) !== filtroImp) return false
+      return eventoCombina(ev.tipo === 'previsao' ? ev.protocolo.titulo : `${ev.protocoloTitulo} ${ev.titulo}`)
+    })
   const resumo = useMemo(() => resumoSemana(protocolos, semanaInicio, filaIds), [protocolos, semanaInicio, filaIds])
   const dias = useMemo(() => diasDaSemana(semanaInicio), [semanaInicio])
   const semanaFim = fimSemana(semanaInicio)
@@ -268,6 +282,20 @@ export default function GestaoCronograma() {
     }
   }
 
+  const cadastrarEventoSemana = async (protocoloId: string, tipo: MarcoTipo, data: string, titulo: string) => {
+    setSalvandoEvento(true)
+    try {
+      await criarMarcoManual(contratoId, protocoloId, tipo, data, titulo, semanaInicio)
+      setDiaEscolhido(data)
+      setNotice('Evento adicionado à semana.')
+      setError('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao cadastrar evento.')
+    } finally {
+      setSalvandoEvento(false)
+    }
+  }
+
   const exportarPdf = async () => {
     setExportandoPdf(true)
     setError('')
@@ -312,7 +340,7 @@ export default function GestaoCronograma() {
         <div>
           <h2>Cronograma</h2>
           <p>
-            Prioridade da semana e entregas por protocolo. Previsto e realizado detalhado também ficam em{' '}
+            Cadastre os eventos da semana, filtre por tipo ou importância e acompanhe o recorte do dia. Prazos detalhados também ficam em{' '}
             <Link to={`/gestao-contratos/${contratoId}/planejamento`}>Planejamento</Link>.
           </p>
         </div>
@@ -342,6 +370,42 @@ export default function GestaoCronograma() {
           Buscar
           <input type="search" value={buscaCronograma} placeholder="Protocolo ou marco" onChange={(event) => setBuscaCronograma(event.target.value)} />
         </label>
+        <div className="gestao-universal-filtros" role="group" aria-label="Filtrar por tipo de evento">
+          {([
+            ['todos', 'Tudo'],
+            ['previsao', 'Previstos'],
+            ['marco', 'Marcos'],
+          ] as const).map(([id, rotulo]) => (
+            <button
+              key={id}
+              type="button"
+              className={filtroTipo === id ? 'is-ativo' : undefined}
+              aria-pressed={filtroTipo === id}
+              onClick={() => setFiltroTipo(id)}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </div>
+        <div className="gestao-universal-filtros" role="group" aria-label="Filtrar por importância">
+          {([
+            ['todas', 'Todas'],
+            ['critica', ROTULO_IMPORTANCIA.critica],
+            ['alta', ROTULO_IMPORTANCIA.alta],
+            ['media', ROTULO_IMPORTANCIA.media],
+            ['baixa', ROTULO_IMPORTANCIA.baixa],
+          ] as const).map(([id, rotulo]) => (
+            <button
+              key={id}
+              type="button"
+              className={`${id !== 'todas' ? `is-imp-${id}` : ''}${filtroImp === id ? ' is-ativo' : ''}`}
+              aria-pressed={filtroImp === id}
+              onClick={() => setFiltroImp(id)}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </div>
         <label className="gestao-cronograma-toggle">
           <input
             type="checkbox"
@@ -388,6 +452,13 @@ export default function GestaoCronograma() {
         </p>
       )}
 
+      <EventoSemanaForm
+        protocolos={filaProtocolos}
+        dataPadrao={diaAtivo || hoje}
+        salvando={salvandoEvento}
+        onAdd={(protocoloId, tipo, data, titulo) => void cadastrarEventoSemana(protocoloId, tipo, data, titulo)}
+      />
+
       <section className="gestao-cronograma-strip" aria-label="Entregas e marcos por dia">
         <div className="gestao-cronograma-dias">
           {diasUteis.map((dia) => {
@@ -406,19 +477,20 @@ export default function GestaoCronograma() {
                 </button>
                 <ul>
                   {eventos.length ? (
-                    eventos.slice(0, 3).map((ev) =>
-                      ev.tipo === 'previsao' ? (
-                        <li key={`p-${ev.protocolo.id}`} className="gestao-cronograma-chip-previsto">
+                    eventos.slice(0, 3).map((ev) => {
+                      const imp = importanciaDoEvento(ev, dia.iso, hoje)
+                      return ev.tipo === 'previsao' ? (
+                        <li key={`p-${ev.protocolo.id}`} className={`gestao-cronograma-chip-previsto is-${imp}`}>
                           <Link to={`/gestao-contratos/${contratoId}/protocolos/${ev.protocolo.id}`}>{ev.protocolo.titulo}</Link>
-                          <small>Previsto</small>
+                          <small>Previsto · {ROTULO_IMPORTANCIA[imp]}</small>
                         </li>
                       ) : (
-                        <li key={`m-${ev.marcoId}`} className="gestao-cronograma-chip-marco">
+                        <li key={`m-${ev.marcoId}`} className={`gestao-cronograma-chip-marco is-${imp}`}>
                           <Link to={`/gestao-contratos/${contratoId}/protocolos/${ev.protocoloId}`}>{ev.protocoloTitulo}</Link>
-                          <small>{ev.titulo}</small>
+                          <small>{ev.titulo} · {ROTULO_IMPORTANCIA[imp]}</small>
                         </li>
-                      ),
-                    )
+                      )
+                    })
                   ) : (
                     <li className="gestao-cronograma-vazio">Livre</li>
                   )}
@@ -435,23 +507,26 @@ export default function GestaoCronograma() {
           </header>
           {eventosDoDiaAtivo.length ? (
             <ul>
-              {eventosDoDiaAtivo.map((ev) =>
-                ev.tipo === 'previsao' ? (
-                  <li key={`recorte-p-${ev.protocolo.id}`}>
+              {eventosDoDiaAtivo.map((ev) => {
+                const imp = importanciaDoEvento(ev, diaAtivo, hoje)
+                return ev.tipo === 'previsao' ? (
+                  <li key={`recorte-p-${ev.protocolo.id}`} className={`is-${imp}`}>
                     <span>Previsto</span>
                     <Link to={`/gestao-contratos/${contratoId}/protocolos/${ev.protocolo.id}`}>{ev.protocolo.titulo}</Link>
+                    <em className={`gestao-imp-badge is-${imp}`}>{ROTULO_IMPORTANCIA[imp]}</em>
                   </li>
                 ) : (
-                  <li key={`recorte-m-${ev.marcoId}`}>
+                  <li key={`recorte-m-${ev.marcoId}`} className={`is-${imp}`}>
                     <span>Marco</span>
                     <Link to={`/gestao-contratos/${contratoId}/protocolos/${ev.protocoloId}`}>{ev.protocoloTitulo}</Link>
                     <small>{ev.titulo}</small>
+                    <em className={`gestao-imp-badge is-${imp}`}>{ROTULO_IMPORTANCIA[imp]}</em>
                   </li>
-                ),
-              )}
+                )
+              })}
             </ul>
           ) : (
-            <p>Nada marcado neste dia. A fila da semana continua abaixo.</p>
+            <p>Nada marcado neste dia com os filtros atuais. Cadastre um evento acima ou ajuste a busca.</p>
           )}
         </div>
       </section>
@@ -518,6 +593,88 @@ function isoDateFrom(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+function EventoSemanaForm({
+  protocolos,
+  dataPadrao,
+  salvando,
+  onAdd,
+}: {
+  protocolos: Protocolo[]
+  dataPadrao: string
+  salvando: boolean
+  onAdd: (protocoloId: string, tipo: MarcoTipo, data: string, titulo: string) => void
+}) {
+  const [protocoloId, setProtocoloId] = useState(protocolos[0]?.id ?? '')
+  const [tipo, setTipo] = useState<MarcoTipo>('outro')
+  const [data, setData] = useState(dataPadrao)
+  const [titulo, setTitulo] = useState('')
+
+  useEffect(() => {
+    if (!protocolos.some((item) => item.id === protocoloId)) {
+      setProtocoloId(protocolos[0]?.id ?? '')
+    }
+  }, [protocolos, protocoloId])
+
+  useEffect(() => {
+    setData(dataPadrao)
+  }, [dataPadrao])
+
+  return (
+    <section className="gestao-cronograma-cadastro" aria-label="Cadastrar evento da semana">
+      <header>
+        <h3>Cadastrar evento da semana</h3>
+        <p>O evento entra no dia escolhido e na fila do protocolo. Use um tipo conhecido ou um marco livre.</p>
+      </header>
+      {!protocolos.length ? (
+        <p>Cadastre um protocolo ativo neste contrato para marcar eventos na semana.</p>
+      ) : (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!protocoloId) return
+            onAdd(protocoloId, tipo, data, tipo === 'outro' ? titulo : ROTULO_MARCO[tipo])
+            setTitulo('')
+          }}
+        >
+          <label>
+            Protocolo
+            <select value={protocoloId} onChange={(event) => setProtocoloId(event.target.value)} required>
+              {protocolos.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.titulo}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Tipo
+            <select value={tipo} onChange={(event) => setTipo(event.target.value as MarcoTipo)}>
+              {(Object.keys(ROTULO_MARCO) as MarcoTipo[]).map((item) => (
+                <option key={item} value={item}>
+                  {ROTULO_MARCO[item]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Data
+            <InputDataGestao required value={data} onChange={setData} />
+          </label>
+          {tipo === 'outro' && (
+            <label>
+              Título
+              <input required value={titulo} onChange={(event) => setTitulo(event.target.value)} placeholder="Ex.: Reunião de alinhamento" />
+            </label>
+          )}
+          <button type="submit" className="gestao-button-secondary" disabled={salvando}>
+            {salvando ? 'Adicionando…' : 'Adicionar evento'}
+          </button>
+        </form>
+      )}
+    </section>
+  )
+}
+
 type FilaRowProps = {
   contratoId: string
   protocolo: Protocolo
@@ -581,6 +738,7 @@ function CronogramaFilaRow(props: FilaRowProps) {
 
   const cobrar = deveCobrarConcessionaria(p, movimentos)
   const prazo = classificarPrazo(p.previsao, hoje)
+  const importancia = classificarImportanciaPorData(p.previsao, hoje)
   const sugestoes = sugerirMarcosPendentes(p, marcos, movimentos, hoje)
   const confirmados = marcos.filter((m) => m.origem === 'confirmado' || m.origem === 'manual')
 
@@ -613,6 +771,7 @@ function CronogramaFilaRow(props: FilaRowProps) {
         <Link to={`/gestao-contratos/${contratoId}/protocolos/${p.id}`}>
           <strong>{p.titulo}</strong>
         </Link>
+        <em className={`gestao-imp-badge is-${importancia}`}>{ROTULO_IMPORTANCIA[importancia]}</em>
         <small>
           {p.rodovia} · {p.concessionaria}
         </small>

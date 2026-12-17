@@ -11,6 +11,7 @@ const item = (parcial: Partial<ItemCronogramaUniversal>): ItemCronogramaUniversa
   data: '2026-12-16',
   href: '/gestao-contratos/eco/cronograma',
   tipo: 'protocolo',
+  importancia: 'media',
   ...parcial,
 })
 

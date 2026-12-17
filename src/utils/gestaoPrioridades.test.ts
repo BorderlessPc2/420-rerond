@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classificarPrazo, resumirPrioridades, situacaoOperacional } from './gestaoPrioridades'
+import { classificarImportanciaPorData, classificarPrazo, resumirPrioridades, situacaoOperacional } from './gestaoPrioridades'
 import type { Protocolo } from '../services/gestaoContratos'
 
 const protocolo = (id: string, status: Protocolo['status'], previsao?: string): Protocolo => ({
@@ -13,6 +13,15 @@ describe('prioridades operacionais', () => {
     expect(classificarPrazo('2026-11-02', '2026-10-26')).toEqual({ rotulo: 'Em 7 dias', prioridade: 'proximo' })
     expect(classificarPrazo('2026-11-03', '2026-10-26')).toEqual({ rotulo: '03/11/2026', prioridade: 'normal' })
     expect(classificarPrazo(undefined, '2026-10-26')).toEqual({ rotulo: 'Sem previsão', prioridade: 'sem_prazo' })
+  })
+
+  it('classifica importância pelo vencimento e sobe evento urgente', () => {
+    expect(classificarImportanciaPorData('2026-10-25', '2026-10-26')).toBe('critica')
+    expect(classificarImportanciaPorData('2026-10-26', '2026-10-26')).toBe('alta')
+    expect(classificarImportanciaPorData('2026-11-02', '2026-10-26')).toBe('media')
+    expect(classificarImportanciaPorData('2026-11-03', '2026-10-26')).toBe('baixa')
+    expect(classificarImportanciaPorData('2026-11-20', '2026-10-26', { urgente: true })).toBe('alta')
+    expect(classificarImportanciaPorData(undefined, '2026-10-26')).toBe('baixa')
   })
 
   it('não trata protocolo concluído como pendência nem mistura estados de terceiros com correção interna', () => {

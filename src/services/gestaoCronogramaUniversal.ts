@@ -1,3 +1,8 @@
+import {
+  classificarImportanciaPorData,
+  ORDEM_IMPORTANCIA,
+  type ImportanciaGestao,
+} from '../utils/gestaoPrioridades'
 import { listPontos, listProtocolos, type Contrato, type Ponto, type Protocolo } from './gestaoContratos'
 import { listarMarcosContrato, ROTULO_MARCO, type CronogramaMarco } from './gestaoCronogramaMarcos'
 import { fimSemana, inicioSemana } from './gestaoCronograma'
@@ -19,6 +24,7 @@ export type ItemCronogramaUniversal = {
   data: string
   href: string
   tipo: TipoItemCronograma
+  importancia: ImportanciaGestao
 }
 
 export type SemanaUniversal = {
@@ -41,6 +47,50 @@ function protocoloAberto(protocolo: Protocolo): boolean {
   return protocolo.status !== 'concluido' && protocolo.etapa !== 'concluido' && !protocolo.realizadoEm
 }
 
+function itemComImportancia(
+  item: Omit<ItemCronogramaUniversal, 'importancia'>,
+  hoje: string,
+  urgente = false,
+): ItemCronogramaUniversal {
+  return { ...item, importancia: classificarImportanciaPorData(item.data, hoje, { urgente }) }
+}
+
+export type FiltroCronogramaUniversal = {
+  tipo?: 'todos' | TipoItemCronograma
+  importancia?: 'todas' | ImportanciaGestao
+  contratoId?: string
+  busca?: string
+}
+
+export function filtrarItensCronograma(
+  itens: ItemCronogramaUniversal[],
+  filtro: FiltroCronogramaUniversal = {},
+): ItemCronogramaUniversal[] {
+  const termo = filtro.busca?.trim().toLocaleLowerCase('pt-BR') ?? ''
+  return itens.filter((item) => {
+    if (filtro.tipo && filtro.tipo !== 'todos' && item.tipo !== filtro.tipo) return false
+    if (filtro.importancia && filtro.importancia !== 'todas' && item.importancia !== filtro.importancia) return false
+    if (filtro.contratoId && item.contratoId !== filtro.contratoId) return false
+    if (!termo) return true
+    return [item.titulo, item.detalhe, item.contratoNome, ROTULO_TIPO_CRONOGRAMA[item.tipo]]
+      .join(' ')
+      .toLocaleLowerCase('pt-BR')
+      .includes(termo)
+  })
+}
+
+export function montarAvisosDashboard(itens: ItemCronogramaUniversal[]): ItemCronogramaUniversal[] {
+  return itens
+    .filter((item) => item.importancia === 'critica' || item.importancia === 'alta')
+    .sort(
+      (a, b) =>
+        ORDEM_IMPORTANCIA[a.importancia] - ORDEM_IMPORTANCIA[b.importancia]
+        || a.data.localeCompare(b.data)
+        || a.contratoNome.localeCompare(b.contratoNome, 'pt-BR')
+        || a.titulo.localeCompare(b.titulo, 'pt-BR'),
+    )
+}
+
 export function montarCronogramaUniversal(
   contratos: Array<Pick<Contrato, 'id' | 'nome'>>,
   protocolos: Protocolo[],
@@ -58,7 +108,7 @@ export function montarCronogramaUniversal(
     if (!protocoloAberto(protocolo) || !protocolo.previsao || !ISO.test(protocolo.previsao)) continue
     const nome = nomes.get(protocolo.contratoId)
     if (!nome) continue
-    itens.push({
+    itens.push(itemComImportancia({
       id: `protocolo-${protocolo.id}`,
       contratoId: protocolo.contratoId,
       contratoNome: nome,
@@ -67,14 +117,14 @@ export function montarCronogramaUniversal(
       tipo: 'protocolo',
       data: protocolo.previsao,
       href: `/gestao-contratos/${protocolo.contratoId}/cronograma?semana=${inicioSemana(protocolo.previsao)}`,
-    })
+    }, hoje))
   }
 
   for (const ponto of pontos) {
     if (ponto.realizadoEm || !ponto.previsao || !ISO.test(ponto.previsao)) continue
     const nome = nomes.get(ponto.contratoId)
     if (!nome) continue
-    itens.push({
+    itens.push(itemComImportancia({
       id: `ponto-${ponto.id}`,
       contratoId: ponto.contratoId,
       contratoNome: nome,
@@ -83,14 +133,14 @@ export function montarCronogramaUniversal(
       tipo: 'ponto',
       data: ponto.previsao,
       href: `/gestao-contratos/${ponto.contratoId}/planejamento`,
-    })
+    }, hoje))
   }
 
   for (const marco of marcos) {
     if (!marco.data || !ISO.test(marco.data)) continue
     const nome = nomes.get(marco.contratoId)
     if (!nome) continue
-    itens.push({
+    itens.push(itemComImportancia({
       id: `marco-${marco.id}`,
       contratoId: marco.contratoId,
       contratoNome: nome,
@@ -99,10 +149,16 @@ export function montarCronogramaUniversal(
       tipo: 'marco',
       data: marco.data,
       href: `/gestao-contratos/${marco.contratoId}/cronograma?semana=${inicioSemana(marco.data)}`,
-    })
+    }, hoje, marco.tipo === 'cobrar_concessionaria'))
   }
 
-  itens.sort((a, b) => a.data.localeCompare(b.data) || a.contratoNome.localeCompare(b.contratoNome, 'pt-BR') || a.titulo.localeCompare(b.titulo, 'pt-BR'))
+  itens.sort(
+    (a, b) =>
+      ORDEM_IMPORTANCIA[a.importancia] - ORDEM_IMPORTANCIA[b.importancia]
+      || a.data.localeCompare(b.data)
+      || a.contratoNome.localeCompare(b.contratoNome, 'pt-BR')
+      || a.titulo.localeCompare(b.titulo, 'pt-BR'),
+  )
 
   const semanas = Array.from({ length: quantidadeSemanas }, (_, indice) => {
     const semanaInicio = somarDias(inicio, indice * 7)
@@ -110,12 +166,14 @@ export function montarCronogramaUniversal(
     return {
       inicio: semanaInicio,
       fim: semanaFim,
-      itens: itens.filter((item) => item.data >= semanaInicio && item.data <= semanaFim),
+      itens: itens
+        .filter((item) => item.data >= hoje && item.data >= semanaInicio && item.data <= semanaFim)
+        .sort((a, b) => a.data.localeCompare(b.data) || a.titulo.localeCompare(b.titulo, 'pt-BR')),
     }
   })
 
   return {
-    atrasados: itens.filter((item) => item.data < inicio),
+    atrasados: itens.filter((item) => item.data < hoje),
     semanas,
   }
 }
