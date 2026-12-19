@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classificarImportanciaPorData, classificarPrazo, resumirPrioridades, situacaoOperacional } from './gestaoPrioridades'
+import { classificarImportanciaPorData, classificarPrazo, dataLocalIso, resumirPrioridades, situacaoOperacional } from './gestaoPrioridades'
 import type { Protocolo } from '../services/gestaoContratos'
 
 const protocolo = (id: string, status: Protocolo['status'], previsao?: string): Protocolo => ({
@@ -13,6 +13,10 @@ describe('prioridades operacionais', () => {
     expect(classificarPrazo('2026-11-02', '2026-10-26')).toEqual({ rotulo: 'Em 7 dias', prioridade: 'proximo' })
     expect(classificarPrazo('2026-11-03', '2026-10-26')).toEqual({ rotulo: '03/11/2026', prioridade: 'normal' })
     expect(classificarPrazo(undefined, '2026-10-26')).toEqual({ rotulo: 'Sem previsão', prioridade: 'sem_prazo' })
+  })
+
+  it('dataLocalIso usa o calendário local, não UTC', () => {
+    expect(dataLocalIso(new Date(2026, 11, 19, 22, 30, 0))).toBe('2026-12-19')
   })
 
   it('classifica importância pelo vencimento e sobe evento urgente', () => {

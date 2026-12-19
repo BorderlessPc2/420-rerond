@@ -2,6 +2,11 @@ import type { Protocolo } from '../services/gestaoContratos'
 
 export type ImportanciaGestao = 'critica' | 'alta' | 'media' | 'baixa'
 
+/** Data civil do relógio local (não UTC de toISOString). */
+export function dataLocalIso(referencia = new Date()): string {
+  return `${referencia.getFullYear()}-${String(referencia.getMonth() + 1).padStart(2, '0')}-${String(referencia.getDate()).padStart(2, '0')}`
+}
+
 export const ROTULO_IMPORTANCIA: Record<ImportanciaGestao, string> = {
   critica: 'Crítica',
   alta: 'Alta',
@@ -16,7 +21,7 @@ export const ORDEM_IMPORTANCIA: Record<ImportanciaGestao, number> = {
   baixa: 3,
 }
 
-export function classificarPrazo(previsao?: string, hoje = new Date().toISOString().slice(0, 10)) {
+export function classificarPrazo(previsao?: string, hoje = dataLocalIso()) {
   if (!previsao) return { rotulo: 'Sem previsão', prioridade: 'sem_prazo' as const }
   const diferenca = Math.round((Date.parse(`${previsao}T12:00:00Z`) - Date.parse(`${hoje}T12:00:00Z`)) / 86_400_000)
   if (diferenca < 0) return { rotulo: `${-diferenca} ${diferenca === -1 ? 'dia' : 'dias'} em atraso`, prioridade: 'atrasado' as const }
@@ -28,7 +33,7 @@ export function classificarPrazo(previsao?: string, hoje = new Date().toISOStrin
 /** Crítica = vencido; alta = hoje; média = até 7 dias; baixa = depois. Urgente sobe para alta se ainda não venceu. */
 export function classificarImportanciaPorData(
   data: string | undefined,
-  hoje = new Date().toISOString().slice(0, 10),
+  hoje = dataLocalIso(),
   opcao: { urgente?: boolean } = {},
 ): ImportanciaGestao {
   if (!data) return 'baixa'
@@ -47,7 +52,7 @@ export function situacaoOperacional({ protocolos, atrasados, paralisados }: { pr
   return { titulo: 'Pronto para começar', descricao: 'Ainda não há protocolos neste recorte.' }
 }
 
-export function resumirPrioridades(protocolos: Protocolo[], hoje = new Date().toISOString().slice(0, 10)) {
+export function resumirPrioridades(protocolos: Protocolo[], hoje = dataLocalIso()) {
   const ativos = protocolos.filter((item) => item.status !== 'concluido' && item.etapa !== 'concluido')
   return {
     emCorrecao: ativos.filter((item) => item.status === 'em_correcao').length,

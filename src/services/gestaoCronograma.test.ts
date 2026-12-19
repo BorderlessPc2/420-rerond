@@ -5,12 +5,15 @@ import {
   diasDaSemana,
   estaNaSemana,
   fimSemana,
+  importanciaDoEvento,
   inicioSemana,
   inicioSemanaAnterior,
   mesclarFilaSemana,
   moverNaFila,
+  protocoloCombinaImportancia,
   protocoloConcluidoNaSemana,
   protocolosPorDia,
+  resumoSemana,
   sanitizarIdsFila,
 } from './gestaoCronograma'
 
@@ -87,6 +90,27 @@ describe('gestaoCronograma', () => {
     expect(agenda['2026-12-03']).toHaveLength(1)
     expect(agenda['2026-12-04']).toHaveLength(1)
     expect(agenda['2026-12-04'][0].tipo).toBe('marco')
+    expect(agenda['2026-12-04'][0].tipo === 'marco' && agenda['2026-12-04'][0].marcoTipo).toBe('outro')
+  })
+
+  it('importanciaDoEvento usa o tipo do marco, não o título', () => {
+    const protocolos = [proto({ id: 'a', titulo: 'A', previsao: '2026-12-20' })]
+    const agenda = agendaSemanaPorDia(
+      protocolos,
+      ['a'],
+      '2026-12-14',
+      [{ id: 'm1', protocoloId: 'a', data: '2026-12-18', tipo: 'cobrar_concessionaria', titulo: 'Devolutiva', origem: 'confirmado' }],
+    )
+    const ev = agenda['2026-12-18'][0]
+    expect(importanciaDoEvento(ev, '2026-12-18', '2026-12-14')).toBe('alta')
+    expect(protocoloCombinaImportancia(protocolos[0], [{ protocoloId: 'a', tipo: 'cobrar_concessionaria', data: '2026-12-18' }], 'alta', '2026-12-14')).toBe(true)
+    expect(protocoloCombinaImportancia(protocolos[0], [], 'alta', '2026-12-14')).toBe(false)
+  })
+
+  it('resumoSemana usa o hoje passado para atraso', () => {
+    const protocolos = [proto({ id: 'a', titulo: 'A', previsao: '2026-12-10' })]
+    expect(resumoSemana(protocolos, '2026-12-14', ['a'], '2026-12-14').atrasados).toBe(1)
+    expect(resumoSemana(protocolos, '2026-12-14', ['a'], '2026-12-09').atrasados).toBe(0)
   })
 
   it('protocolosPorDia agrupa por previsao na semana', () => {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Search } from 'lucide-react'
-import { ROTULO_IMPORTANCIA, type ImportanciaGestao } from '../../utils/gestaoPrioridades'
+import { dataLocalIso, ROTULO_IMPORTANCIA, type ImportanciaGestao } from '../../utils/gestaoPrioridades'
 import {
   filtrarItensCronograma,
   montarAvisosDashboard,
@@ -142,7 +142,7 @@ export default function GestaoCronogramaUniversal({ atrasados, semanas, carregan
     setErroPdf('')
     try {
       await baixarPdfCronogramaUniversal({
-        geradoEm: new Date().toISOString().slice(0, 10),
+        geradoEm: dataLocalIso(),
         atrasados: atrasadosVisiveis,
         semanas: semanasVisiveis,
       })
@@ -261,20 +261,27 @@ export default function GestaoCronogramaUniversal({ atrasados, semanas, carregan
               <Lista itens={avisos} aberto={Boolean(abertos.avisos)} onAlternar={() => alternar('avisos')} destacarImportancia />
             </article>
           )}
-          <div className="gestao-universal-semanas">
-            {semanasVisiveis.map((semana, indice) => (
-              <article key={semana.inicio} className={indice === 0 ? 'is-atual' : undefined}>
-                <header>
-                  <h3>{indice === 0 ? 'Esta semana' : `Semana de ${formatarDataGestao(semana.inicio)}`}</h3>
-                  <p>
-                    {formatarDataGestao(semana.inicio)} a {formatarDataGestao(semana.fim)}
-                  </p>
-                  <span>{semana.itens.length}</span>
-                </header>
-                <Lista itens={semana.itens} aberto={Boolean(abertos[semana.inicio])} onAlternar={() => alternar(semana.inicio)} destacarImportancia />
-              </article>
-            ))}
-          </div>
+          {!temItens ? (
+            <p className="gestao-universal-vazio">Nada neste recorte. Limpe os filtros ou abra um contrato para cadastrar prazos.</p>
+          ) : (
+            <div className="gestao-universal-semanas">
+              {semanasVisiveis.map((semana, indice) => {
+                if (indice > 0 && !semana.itens.length) return null
+                return (
+                  <article key={semana.inicio} className={indice === 0 ? 'is-atual' : undefined}>
+                    <header>
+                      <h3>{indice === 0 ? 'Esta semana' : `Semana de ${formatarDataGestao(semana.inicio)}`}</h3>
+                      <p>
+                        {formatarDataGestao(semana.inicio)} a {formatarDataGestao(semana.fim)}
+                      </p>
+                      <span>{semana.itens.length}</span>
+                    </header>
+                    <Lista itens={semana.itens} aberto={Boolean(abertos[semana.inicio])} onAlternar={() => alternar(semana.inicio)} destacarImportancia />
+                  </article>
+                )
+              })}
+            </div>
+          )}
         </>
       )}
     </section>

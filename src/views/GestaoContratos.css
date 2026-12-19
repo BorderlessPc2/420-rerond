@@ -61,7 +61,7 @@
 .gestao-imp-badge.is-alta { color: #92400e; background: #fef3c7; }
 .gestao-imp-badge.is-media { color: var(--color-primary-800); background: var(--color-primary-50); }
 .gestao-imp-badge.is-baixa { color: var(--color-text-soft); background: #f3f4f6; }
-.gestao-universal-semanas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.gestao-universal-semanas { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .gestao-universal-semanas article,
 .gestao-universal-atraso,
 .gestao-universal-avisos {
@@ -845,7 +845,11 @@
 .gestao-cronograma-chip-previsto.is-baixa,
 .gestao-cronograma-chip-marco.is-baixa { border-inline-start-color: #d1d5db; }
 .gestao-cronograma-vazio { color: var(--color-text-soft); }
-.gestao-cronograma-fds { display: flex; flex-wrap: wrap; gap: 10px; margin-block-start: 12px; padding-block-start: 12px; border-block-start: 1px dashed var(--color-border); font-size: .85rem; }
+.gestao-cronograma-fds { display: flex; flex-wrap: wrap; gap: 10px; margin-block-start: 12px; padding-block-start: 12px; border-block-start: 1px dashed var(--color-border); }
+.gestao-page button.gestao-cronograma-fds-dia { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-block-size: 36px; padding: 6px 10px; font-size: .82rem; color: var(--color-primary-800); background: var(--color-primary-50); border-color: transparent; }
+.gestao-page button.gestao-cronograma-fds-dia.is-hoje,
+.gestao-page button.gestao-cronograma-fds-dia.is-selecionado { background: #fff; border-color: var(--color-primary-700); }
+.gestao-cronograma-fds-dia span { font-size: .75rem; font-weight: 500; color: var(--color-text-soft); }
 .gestao-cronograma-fila { margin: 0; padding: 0; list-style: none; border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; background: var(--color-surface); }
 .gestao-cronograma-fila > li { display: grid; grid-template-columns: auto minmax(140px, 1.2fr) minmax(120px, .9fr) minmax(160px, 1fr) auto; gap: 14px; align-items: start; padding: 16px 18px; border-block-start: 1px solid var(--color-border); }
 .gestao-cronograma-fila > li:first-child { border-block-start: none; }
