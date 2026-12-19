@@ -27,6 +27,7 @@ import type { PontoInput } from '../services/gestaoValidacao'
 import { ContratoFormFields } from './gestaoContratoForm'
 import { contratoFromModel, contratoVazio, tituloContratoGestao } from './gestaoContratoHelpers'
 import { nomeGestao } from './gestaoUi'
+import { dataLocalIso } from '../utils/gestaoPrioridades'
 import { acessoTotalGestaoContratos, consultaContratosGestao, gestaoContratoVisivel } from '../config/platformAcesso'
 import { usePlatformMember } from '../auth/PlatformMemberProvider'
 import SelectDropdown from '../components/ui/selectDropdown'
@@ -117,7 +118,7 @@ export default function GestaoContratos() {
       setCronogramaCarregando(true)
       try {
         const itens = await carregarItensCronogramaUniversal(lista)
-        const panorama = montarCronogramaUniversal(lista, itens.protocolos, itens.pontos, itens.marcos, new Date().toISOString().slice(0, 10))
+        const panorama = montarCronogramaUniversal(lista, itens.protocolos, itens.pontos, itens.marcos, dataLocalIso())
         setAtrasados(panorama.atrasados)
         setSemanas(panorama.semanas)
       } catch (err) {
