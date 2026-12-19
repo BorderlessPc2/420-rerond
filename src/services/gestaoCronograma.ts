@@ -1,7 +1,7 @@
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
 import { db } from '../lib/firebase'
 import type { Protocolo } from './gestaoContratos'
-import { classificarPrazo } from '../utils/gestaoPrioridades'
+import { classificarImportanciaPorData, classificarPrazo, dataLocalIso, type ImportanciaGestao } from '../utils/gestaoPrioridades'
 
 const DIAS_SEMANA_CURTO = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'] as const
 
@@ -14,7 +14,7 @@ function isoDate(d: Date): string {
 }
 
 /** Segunda-feira (ISO) da semana que contém `referencia` (default = hoje). */
-export function inicioSemana(referencia = new Date().toISOString().slice(0, 10)): string {
+export function inicioSemana(referencia = dataLocalIso()): string {
   const d = parseIso(referencia)
   const day = d.getDay()
   const diff = day === 0 ? -6 : 1 - day
@@ -60,7 +60,7 @@ const ORDEM_PRIORIDADE: Record<string, number> = {
   normal: 3,
 }
 
-export function compararOrdemDefault(a: Protocolo, b: Protocolo, hoje = new Date().toISOString().slice(0, 10)): number {
+export function compararOrdemDefault(a: Protocolo, b: Protocolo, hoje = dataLocalIso()): number {
   const pa = classificarPrazo(a.previsao, hoje).prioridade
   const pb = classificarPrazo(b.previsao, hoje).prioridade
   const da = ORDEM_PRIORIDADE[pa] ?? 9
@@ -80,7 +80,7 @@ export function protocoloConcluidoNaSemana(p: Protocolo, semanaInicio: string): 
 export function mesclarFilaSemana(
   protocolos: Protocolo[],
   protocoloIdsSalvos: string[] | undefined,
-  hoje = new Date().toISOString().slice(0, 10),
+  hoje = dataLocalIso(),
   opcao: { incluirConcluidosNaSemana?: boolean; semanaInicio?: string } = {},
 ): string[] {
   const semana = opcao.semanaInicio ?? inicioSemana(hoje)
@@ -106,7 +106,7 @@ export function mesclarFilaSemana(
   return ordem
 }
 
-export function ordenacaoSugeridaFila(protocolos: Protocolo[], hoje = new Date().toISOString().slice(0, 10)): string[] {
+export function ordenacaoSugeridaFila(protocolos: Protocolo[], hoje = dataLocalIso()): string[] {
   return [...protocolos].filter(protocoloAtivo).sort((a, b) => compararOrdemDefault(a, b, hoje)).map((p) => p.id)
 }
 
@@ -156,7 +156,7 @@ export function inicioSemanaAnterior(semanaInicio: string): string {
 
 export type EventoDiaCronograma =
   | { tipo: 'previsao'; protocolo: Protocolo }
-  | { tipo: 'marco'; protocoloId: string; protocoloTitulo: string; titulo: string; marcoId: string }
+  | { tipo: 'marco'; protocoloId: string; protocoloTitulo: string; titulo: string; marcoId: string; marcoTipo: string }
 
 export function agendaSemanaPorDia(
   protocolos: Protocolo[],
@@ -191,6 +191,7 @@ export function agendaSemanaPorDia(
         protocoloTitulo: p.titulo,
         titulo: m.titulo?.trim() || m.tipo,
         marcoId: m.id,
+        marcoTipo: m.tipo,
       })
     })
 
@@ -214,7 +215,32 @@ export function moverNaFila(ids: string[], id: string, dir: 'up' | 'down'): stri
   return next
 }
 
-export function resumoSemana(protocolos: Protocolo[], semanaInicio: string, filaIds: string[]): {
+export function importanciaDoEvento(ev: EventoDiaCronograma, iso: string, hoje: string): ImportanciaGestao {
+  if (ev.tipo === 'previsao') return classificarImportanciaPorData(ev.protocolo.previsao, hoje)
+  return classificarImportanciaPorData(iso, hoje, { urgente: ev.marcoTipo === 'cobrar_concessionaria' })
+}
+
+export function protocoloCombinaImportancia(
+  protocolo: Protocolo,
+  marcos: Array<{ protocoloId: string; tipo: string; data: string }>,
+  filtro: 'todas' | ImportanciaGestao,
+  hoje: string,
+): boolean {
+  if (filtro === 'todas') return true
+  if (classificarImportanciaPorData(protocolo.previsao, hoje) === filtro) return true
+  return marcos.some(
+    (marco) =>
+      marco.protocoloId === protocolo.id
+      && classificarImportanciaPorData(marco.data, hoje, { urgente: marco.tipo === 'cobrar_concessionaria' }) === filtro,
+  )
+}
+
+export function resumoSemana(
+  protocolos: Protocolo[],
+  semanaInicio: string,
+  filaIds: string[],
+  hoje = dataLocalIso(),
+): {
   naFila: number
   entregasSemana: number
   atrasados: number
@@ -228,7 +254,7 @@ export function resumoSemana(protocolos: Protocolo[], semanaInicio: string, fila
     const p = map.get(id)
     if (!p) return
     if (p.previsao && estaNaSemana(p.previsao, semanaInicio, fim)) entregasSemana += 1
-    if (classificarPrazo(p.previsao).prioridade === 'atrasado') atrasados += 1
+    if (classificarPrazo(p.previsao, hoje).prioridade === 'atrasado') atrasados += 1
   })
   return { naFila, entregasSemana, atrasados }
 }

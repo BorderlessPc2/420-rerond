@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore'
 import { db } from '../lib/firebase'
@@ -13,14 +13,15 @@ import {
   carregarFilaSemana,
   diasDaSemana,
   fimSemana,
+  importanciaDoEvento,
   inicioSemana,
   inicioSemanaAnterior,
   mesclarFilaSemana,
   moverNaFila,
   ordenacaoSugeridaFila,
+  protocoloCombinaImportancia,
   resumoSemana,
   salvarFilaSemana,
-  type EventoDiaCronograma,
 } from '../services/gestaoCronograma'
 import {
   atualizarMarcoCronograma,
@@ -40,22 +41,17 @@ import GestaoLoadingSkeleton from '../components/gestao/GestaoLoadingSkeleton'
 import InputDataGestao from '../components/gestao/InputDataGestao'
 import type { GestaoContext } from './GestaoContratoDetalhe'
 import { formatarDataGestao } from './gestaoUi'
-import { classificarImportanciaPorData, classificarPrazo, ROTULO_IMPORTANCIA, type ImportanciaGestao } from '../utils/gestaoPrioridades'
+import { classificarImportanciaPorData, classificarPrazo, dataLocalIso, ROTULO_IMPORTANCIA, type ImportanciaGestao } from '../utils/gestaoPrioridades'
 import { gestaoSaveFeedback, type GestaoSaveState } from '../utils/gestaoSaveFeedback'
 import { baixarPdfCronogramaSemana } from '../services/relatorio/gerarPdfCronograma'
 
 const SEMANA_PARAM = 'semana'
 
-function importanciaDoEvento(ev: EventoDiaCronograma, iso: string, hoje: string): ImportanciaGestao {
-  if (ev.tipo === 'previsao') return classificarImportanciaPorData(ev.protocolo.previsao, hoje)
-  return classificarImportanciaPorData(iso, hoje, { urgente: /cobrar/i.test(ev.titulo) })
-}
-
 export default function GestaoCronograma() {
   const { contratoId = '' } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const { contrato, protocolos, pontos, loading, refresh } = useOutletContext<GestaoContext>()
-  const hoje = useMemo(() => new Date().toISOString().slice(0, 10), [])
+  const hoje = useMemo(() => dataLocalIso(), [])
 
   const semanaFromUrl = searchParams.get(SEMANA_PARAM)
   const [semanaInicio, setSemanaInicioState] = useState(() => {
@@ -72,6 +68,12 @@ export default function GestaoCronograma() {
     },
     [searchParams, setSearchParams],
   )
+
+  useEffect(() => {
+    if (!semanaFromUrl || !/^\d{4}-\d{2}-\d{2}$/.test(semanaFromUrl)) return
+    const normal = inicioSemana(semanaFromUrl)
+    setSemanaInicioState((atual) => (atual === normal ? atual : normal))
+  }, [semanaFromUrl])
 
   const [filaSalva, setFilaSalva] = useState<string[] | undefined>(undefined)
   const [filaCarregando, setFilaCarregando] = useState(true)
@@ -119,11 +121,12 @@ export default function GestaoCronograma() {
   const filaVisivel = useMemo(
     () =>
       filaProtocolos.filter((item) => {
-        if (termoCronograma && !item.titulo.toLocaleLowerCase('pt-BR').includes(termoCronograma)) return false
-        if (filtroImp === 'todas') return true
-        return classificarImportanciaPorData(item.previsao, hoje) === filtroImp
+        const marcosDoItem = marcos.filter((marco) => marco.protocoloId === item.id)
+        const texto = [item.titulo, ...marcosDoItem.map((marco) => marco.titulo ?? marco.tipo)].join(' ').toLocaleLowerCase('pt-BR')
+        if (termoCronograma && !texto.includes(termoCronograma)) return false
+        return protocoloCombinaImportancia(item, marcosDoItem, filtroImp, hoje)
       }),
-    [filaProtocolos, termoCronograma, filtroImp, hoje],
+    [filaProtocolos, termoCronograma, filtroImp, hoje, marcos],
   )
 
   useEffect(() => {
@@ -188,15 +191,17 @@ export default function GestaoCronograma() {
       if (filtroImp !== 'todas' && importanciaDoEvento(ev, iso, hoje) !== filtroImp) return false
       return eventoCombina(ev.tipo === 'previsao' ? ev.protocolo.titulo : `${ev.protocoloTitulo} ${ev.titulo}`)
     })
-  const resumo = useMemo(() => resumoSemana(protocolos, semanaInicio, filaIds), [protocolos, semanaInicio, filaIds])
+  const resumo = useMemo(() => resumoSemana(protocolos, semanaInicio, filaIds, hoje), [protocolos, semanaInicio, filaIds, hoje])
   const dias = useMemo(() => diasDaSemana(semanaInicio), [semanaInicio])
   const semanaFim = fimSemana(semanaInicio)
   const diasUteis = dias.filter((dia) => dia.diaUtil)
-  const diaAtivo = diasUteis.some((dia) => dia.iso === diaEscolhido)
+  const diasFds = dias.filter((dia) => !dia.diaUtil)
+  const diaAtivo = dias.some((dia) => dia.iso === diaEscolhido)
     ? diaEscolhido!
-    : (diasUteis.find((dia) => dia.iso === hoje)?.iso ?? diasUteis[0]?.iso ?? '')
+    : (dias.find((dia) => dia.iso === hoje)?.iso ?? diasUteis[0]?.iso ?? dias[0]?.iso ?? '')
   const eventosDoDiaAtivo = eventosDoDia(diaAtivo)
-  const rotuloDiaAtivo = diasUteis.find((dia) => dia.iso === diaAtivo)
+  const rotuloDiaAtivo = dias.find((dia) => dia.iso === diaAtivo)
+  const temFiltroCronograma = filtroTipo !== 'todos' || filtroImp !== 'todas' || Boolean(termoCronograma)
 
   const persistirFila = async (nova: string[]) => {
     const anterior = filaSalva
@@ -307,7 +312,7 @@ export default function GestaoCronograma() {
         naFila: resumo.naFila,
         entregasSemana: resumo.entregasSemana,
         atrasados: resumo.atrasados,
-        dias: dias.filter((dia) => dia.diaUtil).map((dia) => ({
+        dias: dias.filter((dia) => dia.diaUtil || eventosDoDia(dia.iso).length).map((dia) => ({
           rotulo: dia.rotulo,
           itens: eventosDoDia(dia.iso).map((ev) =>
             ev.tipo === 'previsao'
@@ -420,6 +425,19 @@ export default function GestaoCronograma() {
         <button type="button" className="gestao-button-secondary" disabled={salvandoFila} onClick={ordenarPorPrazo}>
           Ordenar por prazo sugerido
         </button>
+        {temFiltroCronograma && (
+          <button
+            type="button"
+            className="gestao-button-link"
+            onClick={() => {
+              setFiltroTipo('todos')
+              setFiltroImp('todas')
+              setBuscaCronograma('')
+            }}
+          >
+            Limpar filtros
+          </button>
+        )}
       </div>
 
       <ul className="gestao-cronograma-stats">
@@ -497,6 +515,24 @@ export default function GestaoCronograma() {
                   {eventos.length > 3 && <li className="gestao-cronograma-vazio">+{eventos.length - 3} no recorte</li>}
                 </ul>
               </div>
+            )
+          })}
+        </div>
+        <div className="gestao-cronograma-fds" role="group" aria-label="Fim de semana">
+          {diasFds.map((dia) => {
+            const eventos = eventosDoDia(dia.iso)
+            const selecionado = dia.iso === diaAtivo
+            return (
+              <button
+                key={dia.iso}
+                type="button"
+                className={`gestao-cronograma-fds-dia${dia.iso === hoje ? ' is-hoje' : ''}${selecionado ? ' is-selecionado' : ''}`}
+                aria-pressed={selecionado}
+                onClick={() => setDiaEscolhido(dia.iso)}
+              >
+                {dia.rotulo}
+                <span>{eventos.length ? `${eventos.length} ${eventos.length === 1 ? 'item' : 'itens'}` : 'Livre'}</span>
+              </button>
             )
           })}
         </div>
@@ -608,6 +644,7 @@ function EventoSemanaForm({
   const [tipo, setTipo] = useState<MarcoTipo>('outro')
   const [data, setData] = useState(dataPadrao)
   const [titulo, setTitulo] = useState('')
+  const dataPadraoAnterior = useRef(dataPadrao)
 
   useEffect(() => {
     if (!protocolos.some((item) => item.id === protocoloId)) {
@@ -616,7 +653,9 @@ function EventoSemanaForm({
   }, [protocolos, protocoloId])
 
   useEffect(() => {
-    setData(dataPadrao)
+    const anterior = dataPadraoAnterior.current
+    dataPadraoAnterior.current = dataPadrao
+    setData((atual) => (atual === anterior ? dataPadrao : atual))
   }, [dataPadrao])
 
   return (
@@ -812,19 +851,12 @@ function CronogramaFilaRow(props: FilaRowProps) {
       <div className="gestao-cronograma-marcos">
         <span className="gestao-eyebrow">Marcos</span>
         {confirmados.map((m) => (
-          <div key={m.id} className="gestao-cronograma-marco-ok-row">
-            <span>
-              {m.titulo ?? ROTULO_MARCO[m.tipo]}
-            </span>
-            <InputDataGestao
-              aria-label={`Data do marco ${m.titulo ?? m.tipo}`}
-              value={m.data}
-              onChange={(iso) => onAtualizarMarco(m.id, iso)}
-            />
-            <button type="button" className="gestao-button-link" onClick={() => onExcluirMarco(m.id)}>
-              Remover
-            </button>
-          </div>
+          <MarcoConfirmadoRow
+            key={m.id}
+            marco={m}
+            onAtualizarMarco={onAtualizarMarco}
+            onExcluirMarco={onExcluirMarco}
+          />
         ))}
         {sugestoes.map((s) => {
           const key = chaveSugestao(p.id, s.tipo)
@@ -855,10 +887,44 @@ function CronogramaFilaRow(props: FilaRowProps) {
   )
 }
 
+function MarcoConfirmadoRow({
+  marco,
+  onAtualizarMarco,
+  onExcluirMarco,
+}: {
+  marco: CronogramaMarco
+  onAtualizarMarco: (id: string, data: string) => void
+  onExcluirMarco: (id: string) => void
+}) {
+  const [data, setData] = useState(marco.data)
+  useEffect(() => {
+    setData(marco.data)
+  }, [marco.data])
+  const sujo = data !== marco.data
+  return (
+    <div className="gestao-cronograma-marco-ok-row">
+      <span>{marco.titulo ?? ROTULO_MARCO[marco.tipo]}</span>
+      <InputDataGestao
+        aria-label={`Data do marco ${marco.titulo ?? marco.tipo}`}
+        value={data}
+        onChange={setData}
+      />
+      {sujo && (
+        <button type="button" className="gestao-button-secondary" onClick={() => onAtualizarMarco(marco.id, data)}>
+          Salvar
+        </button>
+      )}
+      <button type="button" className="gestao-button-link" onClick={() => onExcluirMarco(marco.id)}>
+        Remover
+      </button>
+    </div>
+  )
+}
+
 function MarcoRapido({ onAdd }: { onAdd: (tipo: MarcoTipo, data: string, titulo: string) => void }) {
   const [aberto, setAberto] = useState(false)
   const [tipo, setTipo] = useState<MarcoTipo>('outro')
-  const [data, setData] = useState(() => new Date().toISOString().slice(0, 10))
+  const [data, setData] = useState(() => dataLocalIso())
   const [titulo, setTitulo] = useState('')
   if (!aberto) {
     return (
