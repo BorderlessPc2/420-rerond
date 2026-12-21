@@ -4,6 +4,7 @@ exports.documentIndexDocId = documentIndexDocId;
 exports.buildFirebaseDownloadUrl = buildFirebaseDownloadUrl;
 exports.storagePathFromFirebaseUrl = storagePathFromFirebaseUrl;
 exports.loadDocumentChunksFromIndex = loadDocumentChunksFromIndex;
+exports.isDocumentIndexReady = isDocumentIndexReady;
 exports.indexPdfBuffer = indexPdfBuffer;
 const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
@@ -48,6 +49,7 @@ async function loadDocumentChunksFromIndex(db, solicitacaoId, items, collectionN
     let cacheHits = 0;
     let cacheMisses = 0;
     const missUrls = [];
+    const indexedItems = [];
     for (const item of items) {
         const storagePath = item.storagePath ?? storagePathFromFirebaseUrl(item.url);
         if (!storagePath) {
@@ -55,23 +57,39 @@ async function loadDocumentChunksFromIndex(db, solicitacaoId, items, collectionN
             missUrls.push(item);
             continue;
         }
-        const snap = await indexCollection(db, solicitacaoId, collectionName).doc(documentIndexDocId(storagePath)).get();
+        indexedItems.push({ item, storagePath });
+    }
+    const refs = indexedItems.map(({ storagePath }) => indexCollection(db, solicitacaoId, collectionName).doc(documentIndexDocId(storagePath)));
+    const snaps = refs.length > 0 ? await db.getAll(...refs) : [];
+    snaps.forEach((snap, index) => {
+        const { item } = indexedItems[index];
         if (!snap.exists) {
             cacheMisses += 1;
             missUrls.push(item);
-            continue;
+            return;
         }
         const data = snap.data();
         const sizeOk = !item.sizeBytes || !data.sizeBytes || data.sizeBytes === item.sizeBytes;
         if (data.status !== "ready" || !sizeOk || !Array.isArray(data.chunks)) {
             cacheMisses += 1;
             missUrls.push(item);
-            continue;
+            return;
         }
         cacheHits += 1;
         chunks.push(...data.chunks);
-    }
+    });
     return { chunks, cacheHits, cacheMisses, missUrls };
+}
+async function isDocumentIndexReady(params) {
+    const collectionName = params.collectionName?.trim() || DEFAULT_COLLECTION;
+    const snap = await indexCollection(params.db, params.solicitacaoId, collectionName)
+        .doc(documentIndexDocId(params.storagePath))
+        .get();
+    if (!snap.exists)
+        return false;
+    const data = snap.data();
+    const sizeOk = !params.sizeBytes || !data.sizeBytes || data.sizeBytes === params.sizeBytes;
+    return data.status === "ready" && sizeOk;
 }
 async function indexPdfBuffer(params) {
     const collectionName = params.collectionName?.trim() || DEFAULT_COLLECTION;

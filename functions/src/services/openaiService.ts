@@ -11,7 +11,11 @@ export function getAnalysisModel(): string {
 }
 
 export function initOpenAI(apiKey: string): void {
-  client = new OpenAI({ apiKey });
+  client = new OpenAI({
+    apiKey,
+    timeout: 8 * 60 * 1000,
+    maxRetries: 0,
+  });
 }
 
 export function getOpenAIClient(): OpenAI {

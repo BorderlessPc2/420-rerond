@@ -367,34 +367,64 @@ export default function AnaliseJobProvider() {
       return
     }
     filaRunningRef.current = key
-  void getSolicitacaoById(running.solicitacaoId)
-    .then((sol) => {
-      beginJob(
-        running.solicitacaoId,
-        running.jobId,
-        {
-          titulo: running.titulo || sol?.titulo,
-          nomeConcessionaria: sol?.nomeConcessionaria,
-          concessionariaId: sol?.concessionariaId,
-          analiseJobStatus: sol?.analiseJobStatus ?? 'queued',
-          analiseJobProgress: sol?.analiseJobProgress ?? 12,
-        },
-        {
-          id: running.jobId,
-          solicitacaoId: running.solicitacaoId,
-          state: sol?.analiseJobStatus && isActiveJobState(sol.analiseJobStatus) ? sol.analiseJobStatus : 'queued',
-          progress: sol?.analiseJobProgress ?? 12,
-        },
-      )
-    })
-    .catch(() => {
-      beginJob(
-        running.solicitacaoId,
-        running.jobId,
-        { titulo: running.titulo ?? undefined, analiseJobStatus: 'queued', analiseJobProgress: 12 },
-        { id: running.jobId, solicitacaoId: running.solicitacaoId, state: 'queued', progress: 12 },
-      )
-    })
+    beginJob(
+      running.solicitacaoId,
+      running.jobId,
+      {
+        titulo: running.titulo ?? undefined,
+        analiseJobStatus: 'queued',
+        analiseJobProgress: 12,
+      },
+      { id: running.jobId, solicitacaoId: running.solicitacaoId, state: 'queued', progress: 12 },
+    )
+    if (running.titulo) {
+      void getSolicitacaoById(running.solicitacaoId)
+        .then((sol) => {
+          if (!sol) return
+          if (
+            trackingRef.current.solicitacaoId !== running.solicitacaoId
+            || trackingRef.current.jobId !== running.jobId
+          ) {
+            return
+          }
+          setMeta((prev) => ({
+            ...prev,
+            titulo: prev.titulo || sol.titulo,
+            nomeConcessionaria: sol.nomeConcessionaria,
+            concessionariaId: sol.concessionariaId,
+            analiseRetryBlockedUntil: sol.analiseRetryBlockedUntil ?? prev.analiseRetryBlockedUntil,
+          }))
+        })
+        .catch(() => undefined)
+      return
+    }
+    void getSolicitacaoById(running.solicitacaoId)
+      .then((sol) => {
+        if (
+          trackingRef.current.solicitacaoId !== running.solicitacaoId
+          || trackingRef.current.jobId !== running.jobId
+        ) {
+          return
+        }
+        beginJob(
+          running.solicitacaoId,
+          running.jobId,
+          {
+            titulo: running.titulo || sol?.titulo,
+            nomeConcessionaria: sol?.nomeConcessionaria,
+            concessionariaId: sol?.concessionariaId,
+            analiseJobStatus: sol?.analiseJobStatus ?? 'queued',
+            analiseJobProgress: sol?.analiseJobProgress ?? 12,
+          },
+          {
+            id: running.jobId,
+            solicitacaoId: running.solicitacaoId,
+            state: sol?.analiseJobStatus && isActiveJobState(sol.analiseJobStatus) ? sol.analiseJobStatus : 'queued',
+            progress: sol?.analiseJobProgress ?? 12,
+          },
+        )
+      })
+      .catch(() => undefined)
   }, [fila.running, beginJob])
 
   const handleRemoveFromQueue = useCallback(async (queueItemId: string) => {
@@ -618,6 +648,7 @@ export default function AnaliseJobProvider() {
         concessionariaId={meta.concessionariaId}
         jobState={jobState}
         progress={activeJob?.progress ?? meta.analiseJobProgress ?? null}
+        stage={activeJob?.stage ?? null}
         errorMessage={jobError}
         onDismiss={isFailed ? dismissOverlay : undefined}
         onRetry={isFailed ? retryFailedAnalysis : undefined}

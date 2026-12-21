@@ -49,6 +49,7 @@ const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const normas_json_1 = __importDefault(require("../config/normas.json"));
 const NORMAS_PDF_DIR = path.join(__dirname, "..", "config", "normas-pdf");
+const normaPdfCache = new Map();
 function getTipoProjetoConfig(tipo) {
     const config = normas_json_1.default.tiposProjeto[tipo];
     return config ?? null;
@@ -85,12 +86,17 @@ function carregarNormaPDF(normaId) {
     if (fonte.requerPdf === false) {
         return null;
     }
+    const cached = normaPdfCache.get(normaId);
+    if (cached)
+        return cached;
     const pdfPath = path.join(NORMAS_PDF_DIR, fonte.pdf);
     if (!fs.existsSync(pdfPath)) {
         console.warn(`PDF normativo ausente: ${pdfPath}`);
         return null;
     }
-    return fs.readFileSync(pdfPath);
+    const buffer = fs.readFileSync(pdfPath);
+    normaPdfCache.set(normaId, buffer);
+    return buffer;
 }
 function carregarNormasPDFParaTipo(tipo) {
     const fontes = getFontesParaTipo(tipo);

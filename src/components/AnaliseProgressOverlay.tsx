@@ -19,6 +19,7 @@ import {
   JOB_STATE_LABELS,
   mapJobStateToOverlayStage,
 } from '../models/AnaliseJob'
+import { humanizeAnaliseJobStage } from '../utils/humanizeAnaliseJobStage'
 import './AnaliseProgressOverlay.css'
 
 export type AnaliseProgressOverlayProps = {
@@ -28,6 +29,7 @@ export type AnaliseProgressOverlayProps = {
   concessionariaId?: string | null
   jobState?: AnaliseJobState | null
   progress?: number | null
+  stage?: string | null
   errorMessage?: string | null
   /** Fecha o overlay (ex.: após falha). */
   onDismiss?: () => void
@@ -138,6 +140,7 @@ export default function AnaliseProgressOverlay({
   concessionariaId,
   jobState,
   progress,
+  stage,
   errorMessage,
   onDismiss,
   onRetry,
@@ -277,11 +280,12 @@ export default function AnaliseProgressOverlay({
   }
 
   const currentLabel = jobState ? JOB_STATE_LABELS[jobState] : current.label
+  const liveStageDetail = humanizeAnaliseJobStage(stage)
   const currentDetail = isFailed
     ? errorMessage ?? 'Ocorreu um erro durante o processamento.'
     : semAvanco
       ? 'O progresso não mudou. A lista de solicitações continua disponível.'
-      : current.detail
+      : liveStageDetail ?? current.detail
 
   const shortTitle = titulo?.trim() || 'Solicitação'
 

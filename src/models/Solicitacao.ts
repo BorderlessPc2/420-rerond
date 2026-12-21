@@ -189,6 +189,7 @@ export interface Solicitacao {
   /** Telemetria da última análise (Sprint 9/13). */
   analiseTelemetry?: {
     durationMs?: number
+    durationTotalMs?: number
     totalBytes?: number
     tokensUsed?: number | null
     filesIncluded?: number
@@ -197,6 +198,17 @@ export interface Solicitacao {
     normasPdfCount?: number
     normasCustomPdfIds?: string[]
     normasCustomPdfFalhas?: string[]
+    downloadCount?: number
+    downloadSkippedByLimit?: number
+    continuationCount?: number
+    stageMs?: {
+      download?: number
+      split?: number
+      normas?: number
+      rag?: number
+      analyze?: number
+      consolidate?: number
+    }
     documentRag?: {
       chunks: number
       pdfsSelected: number

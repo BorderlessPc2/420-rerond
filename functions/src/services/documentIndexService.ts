@@ -56,6 +56,8 @@ export async function loadDocumentChunksFromIndex(
   let cacheHits = 0;
   let cacheMisses = 0;
   const missUrls: typeof items = [];
+  const indexedItems: Array<{ item: (typeof items)[number]; storagePath: string }> = [];
+
   for (const item of items) {
     const storagePath = item.storagePath ?? storagePathFromFirebaseUrl(item.url);
     if (!storagePath) {
@@ -63,23 +65,50 @@ export async function loadDocumentChunksFromIndex(
       missUrls.push(item);
       continue;
     }
-    const snap = await indexCollection(db, solicitacaoId, collectionName).doc(documentIndexDocId(storagePath)).get();
+    indexedItems.push({ item, storagePath });
+  }
+
+  const refs = indexedItems.map(({ storagePath }) =>
+    indexCollection(db, solicitacaoId, collectionName).doc(documentIndexDocId(storagePath)),
+  );
+  const snaps = refs.length > 0 ? await db.getAll(...refs) : [];
+
+  snaps.forEach((snap, index) => {
+    const { item } = indexedItems[index];
     if (!snap.exists) {
       cacheMisses += 1;
       missUrls.push(item);
-      continue;
+      return;
     }
     const data = snap.data() as { status?: string; sizeBytes?: number; chunks?: DocumentChunk[] };
     const sizeOk = !item.sizeBytes || !data.sizeBytes || data.sizeBytes === item.sizeBytes;
     if (data.status !== "ready" || !sizeOk || !Array.isArray(data.chunks)) {
       cacheMisses += 1;
       missUrls.push(item);
-      continue;
+      return;
     }
     cacheHits += 1;
     chunks.push(...data.chunks);
-  }
+  });
+
   return { chunks, cacheHits, cacheMisses, missUrls };
+}
+
+export async function isDocumentIndexReady(params: {
+  db: Firestore;
+  solicitacaoId: string;
+  storagePath: string;
+  sizeBytes?: number;
+  collectionName?: string;
+}): Promise<boolean> {
+  const collectionName = params.collectionName?.trim() || DEFAULT_COLLECTION;
+  const snap = await indexCollection(params.db, params.solicitacaoId, collectionName)
+    .doc(documentIndexDocId(params.storagePath))
+    .get();
+  if (!snap.exists) return false;
+  const data = snap.data() as { status?: string; sizeBytes?: number };
+  const sizeOk = !params.sizeBytes || !data.sizeBytes || data.sizeBytes === params.sizeBytes;
+  return data.status === "ready" && sizeOk;
 }
 
 export async function indexPdfBuffer(params: {
