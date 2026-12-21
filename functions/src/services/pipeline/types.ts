@@ -8,8 +8,18 @@ export type PipelineStage =
   | "consolidate"
   | "final";
 
+export type AnaliseStageMs = {
+  download?: number;
+  split?: number;
+  normas?: number;
+  rag?: number;
+  analyze?: number;
+  consolidate?: number;
+};
+
 export type AnaliseTelemetry = {
   durationMs?: number;
+  durationTotalMs?: number;
   totalBytes?: number;
   tokensUsed?: number | null;
   filesIncluded?: number;
@@ -18,6 +28,10 @@ export type AnaliseTelemetry = {
   normasPdfCount?: number;
   normasCustomPdfIds?: string[];
   normasCustomPdfFalhas?: string[];
+  downloadCount?: number;
+  downloadSkippedByLimit?: number;
+  continuationCount?: number;
+  stageMs?: AnaliseStageMs;
   documentRag?: {
     chunks: number;
     pdfsSelected: number;

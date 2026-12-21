@@ -18,7 +18,11 @@ function getAnalysisModel() {
     return fromEnv || DEFAULT_ANALYSIS_MODEL;
 }
 function initOpenAI(apiKey) {
-    client = new openai_1.default({ apiKey });
+    client = new openai_1.default({
+        apiKey,
+        timeout: 8 * 60 * 1000,
+        maxRetries: 0,
+    });
 }
 function getOpenAIClient() {
     return getClient();

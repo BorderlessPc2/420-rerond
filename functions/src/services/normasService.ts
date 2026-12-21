@@ -28,6 +28,7 @@ export interface TipoProjetoConfig {
 }
 
 const NORMAS_PDF_DIR = path.join(__dirname, "..", "config", "normas-pdf");
+const normaPdfCache = new Map<string, Buffer>();
 
 export function getTipoProjetoConfig(
   tipo: TipoRelatorio,
@@ -86,13 +87,18 @@ export function carregarNormaPDF(normaId: string): Buffer | null {
     return null;
   }
 
+  const cached = normaPdfCache.get(normaId);
+  if (cached) return cached;
+
   const pdfPath = path.join(NORMAS_PDF_DIR, fonte.pdf);
   if (!fs.existsSync(pdfPath)) {
     console.warn(`PDF normativo ausente: ${pdfPath}`);
     return null;
   }
 
-  return fs.readFileSync(pdfPath);
+  const buffer = fs.readFileSync(pdfPath);
+  normaPdfCache.set(normaId, buffer);
+  return buffer;
 }
 
 export function carregarNormasPDFParaTipo(

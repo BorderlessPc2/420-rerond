@@ -161,6 +161,7 @@ const parseAnaliseTelemetry = (value: unknown): Solicitacao['analiseTelemetry'] 
       : null
   return {
     durationMs: typeof raw.durationMs === 'number' ? raw.durationMs : undefined,
+    durationTotalMs: typeof raw.durationTotalMs === 'number' ? raw.durationTotalMs : undefined,
     totalBytes: typeof raw.totalBytes === 'number' ? raw.totalBytes : undefined,
     tokensUsed: typeof raw.tokensUsed === 'number' ? raw.tokensUsed : raw.tokensUsed === null ? null : undefined,
     filesIncluded: typeof raw.filesIncluded === 'number' ? raw.filesIncluded : undefined,
@@ -169,6 +170,32 @@ const parseAnaliseTelemetry = (value: unknown): Solicitacao['analiseTelemetry'] 
     normasPdfCount: typeof raw.normasPdfCount === 'number' ? raw.normasPdfCount : undefined,
     normasCustomPdfIds: parseStringArray(raw.normasCustomPdfIds),
     normasCustomPdfFalhas: parseStringArray(raw.normasCustomPdfFalhas),
+    downloadCount: typeof raw.downloadCount === 'number' ? raw.downloadCount : undefined,
+    downloadSkippedByLimit: typeof raw.downloadSkippedByLimit === 'number' ? raw.downloadSkippedByLimit : undefined,
+    continuationCount: typeof raw.continuationCount === 'number' ? raw.continuationCount : undefined,
+    stageMs:
+      raw.stageMs && typeof raw.stageMs === 'object' && !Array.isArray(raw.stageMs)
+        ? {
+            download: typeof (raw.stageMs as Record<string, unknown>).download === 'number'
+              ? ((raw.stageMs as Record<string, unknown>).download as number)
+              : undefined,
+            split: typeof (raw.stageMs as Record<string, unknown>).split === 'number'
+              ? ((raw.stageMs as Record<string, unknown>).split as number)
+              : undefined,
+            normas: typeof (raw.stageMs as Record<string, unknown>).normas === 'number'
+              ? ((raw.stageMs as Record<string, unknown>).normas as number)
+              : undefined,
+            rag: typeof (raw.stageMs as Record<string, unknown>).rag === 'number'
+              ? ((raw.stageMs as Record<string, unknown>).rag as number)
+              : undefined,
+            analyze: typeof (raw.stageMs as Record<string, unknown>).analyze === 'number'
+              ? ((raw.stageMs as Record<string, unknown>).analyze as number)
+              : undefined,
+            consolidate: typeof (raw.stageMs as Record<string, unknown>).consolidate === 'number'
+              ? ((raw.stageMs as Record<string, unknown>).consolidate as number)
+              : undefined,
+          }
+        : undefined,
     documentRag: documentRagRaw
       ? {
           chunks: typeof documentRagRaw.chunks === 'number' ? documentRagRaw.chunks : 0,

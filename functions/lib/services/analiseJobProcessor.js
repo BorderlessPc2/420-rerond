@@ -6,6 +6,10 @@ exports.runAnaliseJob = runAnaliseJob;
 const firestore_1 = require("firebase-admin/firestore");
 const fichaAnalise_1 = require("./fichaAnalise");
 const storage_1 = require("firebase-admin/storage");
+const documentIndexService_1 = require("./documentIndexService");
+const mapPool_1 = require("./mapPool");
+const pdfDownloadPlan_1 = require("./pdfDownloadPlan");
+const prepManifest_1 = require("./prepManifest");
 const openaiService_1 = require("./openaiService");
 const normasService_1 = require("./normasService");
 const prompts_1 = require("../config/prompts");
@@ -48,7 +52,8 @@ function isValidTipo(value) {
     return typeof value === "string" && VALID_TIPOS.includes(value);
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function updateJob(jobRef, solicitacaoRef, state, progress, stage, extra = {}) {
+const SOLICITACAO_PROGRESS_MIRROR_MS = 2000;
+async function updateJob(jobRef, solicitacaoRef, state, progress, stage, extra = {}, options = {}) {
     const payload = (0, firestoreSanitizer_1.sanitizeForFirestore)({
         state,
         progress,
@@ -58,6 +63,8 @@ async function updateJob(jobRef, solicitacaoRef, state, progress, stage, extra =
         ...extra,
     });
     await jobRef.update(payload);
+    if (options.mirrorSolicitacao === false)
+        return;
     await solicitacaoRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({
         analiseJobStatus: state,
         analiseJobProgress: progress,
@@ -86,6 +93,72 @@ async function downloadStorageFile(url) {
     }
     return Buffer.from(await response.arrayBuffer());
 }
+async function resolvePdfSizeBytes(url, known) {
+    if (typeof known === "number" && known > 0)
+        return known;
+    const storagePath = (0, pdfDownloadPlan_1.storagePathFromArquivoUrl)(url);
+    if (!storagePath)
+        return undefined;
+    try {
+        const [metadata] = await getBucket().file(storagePath).getMetadata();
+        const size = Number(metadata.size);
+        return Number.isFinite(size) && size > 0 ? size : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+function stageTimer() {
+    const started = Date.now();
+    return () => Date.now() - started;
+}
+async function savePrepSlices(params) {
+    const bucket = getBucket();
+    return (0, mapPool_1.mapPool)(params.slices, 3, async (slice, index) => {
+        const storagePath = (0, prepManifest_1.prepSliceStoragePath)(params.collection, params.solicitacaoId, params.jobId, index);
+        await bucket.file(storagePath).save(slice.buffer, {
+            contentType: "application/pdf",
+            resumable: false,
+        });
+        return {
+            filename: slice.filename,
+            sourceFilename: slice.sourceFilename || slice.filename,
+            partIndex: slice.partIndex ?? 0,
+            partCount: slice.partCount ?? 1,
+            pageStart: slice.pageStart ?? 1,
+            pageEnd: slice.pageEnd ?? 1,
+            sizeBytes: slice.sizeBytes ?? slice.buffer.length,
+            url: slice.url,
+            tipoDocumento: slice.tipoDocumento,
+            storagePath,
+        };
+    });
+}
+async function loadPrepSlices(slices) {
+    if (slices.length === 0)
+        return null;
+    try {
+        const bucket = getBucket();
+        return await (0, mapPool_1.mapPool)(slices, 3, async (slice) => {
+            const [buffer] = await bucket.file(slice.storagePath).download();
+            return { ...slice, buffer };
+        });
+    }
+    catch (err) {
+        console.warn("Falha ao reusar fatias de prep; o job vai fatiar de novo:", err);
+        return null;
+    }
+}
+function releaseSplitSourceBuffers(originals, workItems) {
+    const splitSources = new Set(workItems
+        .filter((item) => (item.partCount ?? 1) > 1)
+        .map((item) => item.sourceFilename || item.filename));
+    for (const pdf of originals) {
+        if (splitSources.has(pdf.filename)) {
+            pdf.buffer = Buffer.alloc(0);
+        }
+    }
+}
 function extractFilenameFromUrl(url) {
     try {
         const decoded = decodeURIComponent(url);
@@ -108,6 +181,7 @@ function parseArquivosMeta(value) {
             nome: String(raw.nome ?? ""),
             tipoDocumento: raw.tipoDocumento ? String(raw.tipoDocumento) : "desconhecido",
             volumeId: raw.volumeId ? String(raw.volumeId) : undefined,
+            tamanhoBytes: (0, pdfDownloadPlan_1.metaSizeBytes)(raw),
         };
     })
         .filter((item) => item.url);
@@ -272,10 +346,28 @@ async function loadContextoRevisaoAnterior(currentSolicitacaoId, processoId, num
     if (!prevLabel)
         return null;
     const db = (0, firestore_1.getFirestore)();
-    const snap = await db
-        .collection("solicitacoes")
-        .where("processoId", "==", processoId)
-        .get();
+    let snap;
+    try {
+        snap = await db
+            .collection("solicitacoes")
+            .where("processoId", "==", processoId)
+            .where("numeroRevisao", "==", prevLabel)
+            .limit(5)
+            .get();
+        if (snap.empty) {
+            snap = await db
+                .collection("solicitacoes")
+                .where("processoId", "==", processoId)
+                .get();
+        }
+    }
+    catch (indexErr) {
+        console.warn("Query de revisão anterior sem índice; usando leitura do processo:", indexErr instanceof Error ? indexErr.message : indexErr);
+        snap = await db
+            .collection("solicitacoes")
+            .where("processoId", "==", processoId)
+            .get();
+    }
     const candidates = snap.docs
         .filter((doc) => doc.id !== currentSolicitacaoId)
         .map((doc) => {
@@ -407,14 +499,22 @@ async function runAnaliseJob(params) {
     let filesIncluded = 0;
     let filesOmitted = 0;
     let normasPdfCount = 0;
+    let downloadCount = 0;
+    let downloadSkippedByLimit = 0;
+    const stageMs = {};
     const normasCustomPdfIds = [];
     const normasCustomPdfFalhas = [];
+    let jobStartedAtMs = startedMs;
+    let continuationCount = 0;
     try {
         const jobSnap = await jobRef.get();
         if (!jobSnap.exists) {
             throw new Error("Job de análise não encontrado.");
         }
         const jobData = jobSnap.data();
+        const startedAtRaw = jobData.startedAt;
+        jobStartedAtMs = startedAtRaw?.toMillis?.() ?? startedMs;
+        continuationCount = Number(jobData.continuationCount ?? 0);
         const continuation = jobData.continuation;
         if (!(0, jobGuards_1.canStartAnaliseJob)({
             state: typeof jobData.state === "string" ? jobData.state : undefined,
@@ -424,7 +524,9 @@ async function runAnaliseJob(params) {
             console.log(`Job ${params.jobId} ignorado (state=${jobData.state})`);
             return;
         }
-        await jobRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({ startedAt: firestore_1.FieldValue.serverTimestamp() }));
+        if (!jobData.startedAt) {
+            await jobRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({ startedAt: firestore_1.FieldValue.serverTimestamp() }));
+        }
         await solicitacaoRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({
             status: "em_analise",
             activeAnaliseJobId: params.jobId,
@@ -465,60 +567,164 @@ async function runAnaliseJob(params) {
         const promptProfile = promptProfileRaw === "custom" ? "default" : promptProfileRaw;
         const isProfile = (0, concessionariaProfiles_1.isProfileConcessionaria)(concessionariaId) || Boolean(perfilFirestore?.perfilCompleto);
         await updateJob(jobRef, solicitacaoRef, "extracting", 28, "pdfs");
+        const existingManifest = (0, prepManifest_1.parsePrepManifest)(jobData.prepManifest);
         const pdfUrls = arquivos.filter((url) => url.toLowerCase().includes(".pdf"));
-        const pdfBuffersRaw = [];
-        for (const url of pdfUrls) {
-            try {
-                const buffer = await downloadStorageFile(url);
-                const meta = arquivosMeta.find((m) => m.url === url);
-                pdfBuffersRaw.push({
-                    filename: meta?.nome || extractFilenameFromUrl(url),
-                    buffer,
-                    url,
-                    tipoDocumento: meta?.tipoDocumento,
+        const downloadTimer = stageTimer();
+        const candidates = await (0, mapPool_1.mapPool)(pdfUrls, 6, async (url) => {
+            const meta = arquivosMeta.find((m) => m.url === url);
+            const sizeBytes = await resolvePdfSizeBytes(url, meta?.tamanhoBytes);
+            return {
+                url,
+                filename: meta?.nome || extractFilenameFromUrl(url),
+                tipoDocumento: meta?.tipoDocumento,
+                volumeId: meta?.volumeId,
+                sizeBytes,
+            };
+        });
+        const downloadPlan = (0, pdfDownloadPlan_1.planPdfDownloads)(candidates, {
+            volumeId: etapa?.tipo === "volume" ? etapa.volumeId : null,
+            maxCount: MAX_PDFS_PROJETO,
+            maxBytesPerFile: MAX_PDF_SIZE_BYTES,
+        });
+        downloadSkippedByLimit = downloadPlan.omittedByLimit.length;
+        const fingerprint = (0, prepManifest_1.buildPrepFingerprint)({
+            urls: candidates.map((item) => ({ url: item.url, sizeBytes: item.sizeBytes })),
+            etapaTipo: etapa?.tipo ?? null,
+            etapaVolumeId: etapa?.volumeId ?? null,
+            tipoRelatorio: typeof data.tipoRelatorio === "string" ? data.tipoRelatorio : null,
+        });
+        const reusedPrep = (0, prepManifest_1.prepManifestMatches)(existingManifest, fingerprint);
+        let pdfBuffers = [];
+        let pdfBuffersLimited = [];
+        let pdfsOmitidos = downloadPlan.omittedByLimit;
+        let splitNotices = reusedPrep ? existingManifest.splitNotices : [];
+        const cachedSlices = reusedPrep ? await loadPrepSlices(existingManifest.slices) : null;
+        if (cachedSlices && cachedSlices.length > 0) {
+            pdfBuffers = cachedSlices.map((slice) => ({
+                filename: slice.filename,
+                buffer: slice.buffer,
+                url: slice.url,
+                tipoDocumento: slice.tipoDocumento,
+                sourceFilename: slice.sourceFilename,
+                partIndex: slice.partIndex,
+                partCount: slice.partCount,
+                pageStart: slice.pageStart,
+                pageEnd: slice.pageEnd,
+                sizeBytes: slice.sizeBytes || slice.buffer.length,
+            }));
+            const seen = new Set();
+            for (const slice of pdfBuffers) {
+                const key = slice.url || slice.sourceFilename;
+                if (seen.has(key))
+                    continue;
+                seen.add(key);
+                pdfBuffersLimited.push({
+                    filename: slice.sourceFilename,
+                    buffer: slice.buffer,
+                    url: slice.url || "",
+                    tipoDocumento: slice.tipoDocumento,
                 });
             }
-            catch (err) {
-                console.error(`Erro ao baixar PDF: ${url}`, err);
-            }
+            downloadCount = cachedSlices.length;
+            pdfsOmitidos = existingManifest.pdfsOmitidos;
+            console.log(`Job ${params.jobId}: reusando ${cachedSlices.length} fatias de prep.`);
         }
-        const pdfsDoVolume = etapa?.tipo === "volume" && etapa.volumeId
-            ? pdfBuffersRaw.filter((pdf) => {
-                const meta = arquivosMeta.find((item) => item.url === pdf.url);
-                return meta?.volumeId === etapa.volumeId;
-            })
-            : pdfBuffersRaw;
-        const { incluidos: pdfBuffersLimited, omitidos: pdfsOmitidos } = aplicarLimitesPdf(pdfsDoVolume);
+        else {
+            const pdfBuffersRaw = [];
+            let baixados = 0;
+            let lastMirrorMs = 0;
+            const urlsToDownload = downloadPlan.toDownload;
+            await (0, mapPool_1.mapPool)(urlsToDownload, 3, async (item, index) => {
+                const now = Date.now();
+                const mirror = now - lastMirrorMs >= SOLICITACAO_PROGRESS_MIRROR_MS;
+                if (mirror)
+                    lastMirrorMs = now;
+                await updateJob(jobRef, solicitacaoRef, "extracting", 28 + Math.round((baixados / Math.max(urlsToDownload.length, 1)) * 16), `pdf ${index + 1}/${urlsToDownload.length}: ${item.filename}`, {}, { mirrorSolicitacao: mirror || index === 0 });
+                try {
+                    const buffer = await downloadStorageFile(item.url);
+                    pdfBuffersRaw.push({
+                        filename: item.filename,
+                        buffer,
+                        url: item.url,
+                        tipoDocumento: item.tipoDocumento,
+                    });
+                }
+                catch (err) {
+                    console.error(`Erro ao baixar PDF: ${item.url}`, err);
+                }
+                finally {
+                    baixados += 1;
+                }
+            });
+            downloadCount = pdfBuffersRaw.length;
+            const limited = aplicarLimitesPdf(pdfBuffersRaw);
+            pdfBuffersLimited = limited.incluidos.map((pdf) => ({
+                filename: pdf.filename,
+                buffer: pdf.buffer,
+                url: pdf.url || "",
+                tipoDocumento: pdf.tipoDocumento,
+            }));
+            pdfsOmitidos = [...downloadPlan.omittedByLimit, ...limited.omitidos];
+            downloadSkippedByLimit = pdfsOmitidos.length;
+        }
+        stageMs.download = downloadTimer();
         lastStage = "extract";
-        // Fatia PDFs grandes em partes por páginas (overlap) para não estourar contexto.
-        const splitOpts = {
-            maxBytesPerPart: analysisLimits_1.PDF_PART_MAX_BYTES,
-            maxTokensPerPart: analysisLimits_1.PDF_PART_MAX_TOKENS,
-            overlapPages: 1,
-            maxParts: 8,
-        };
-        const pdfBuffers = await (0, pipeline_1.expandPdfsForContext)(pdfBuffersLimited, splitOpts);
-        const splitNotices = [];
-        const bySource = new Map();
-        for (const p of pdfBuffers) {
-            const src = p.sourceFilename || p.filename;
-            if ((p.partCount ?? 1) > 1) {
-                bySource.set(src, p.partCount ?? 1);
+        const splitTimer = stageTimer();
+        if (pdfBuffers.length === 0) {
+            const splitOpts = {
+                maxBytesPerPart: analysisLimits_1.PDF_PART_MAX_BYTES,
+                maxTokensPerPart: analysisLimits_1.PDF_PART_MAX_TOKENS,
+                overlapPages: 1,
+                maxParts: 8,
+            };
+            pdfBuffers = await (0, pipeline_1.expandPdfsForContext)(pdfBuffersLimited, splitOpts);
+            splitNotices = [];
+            const bySource = new Map();
+            for (const p of pdfBuffers) {
+                const src = p.sourceFilename || p.filename;
+                if ((p.partCount ?? 1) > 1) {
+                    bySource.set(src, p.partCount ?? 1);
+                }
+            }
+            for (const [src, count] of bySource) {
+                splitNotices.push(`${src} (dividido em ${count} partes por tamanho/contexto — análise consolidada)`);
+            }
+            if (splitNotices.length > 0) {
+                console.log(`PDFs grandes fatiados: ${splitNotices.join("; ")}`);
+            }
+            try {
+                const sliceRefs = await savePrepSlices({
+                    collection: COLLECTION,
+                    solicitacaoId: params.solicitacaoId,
+                    jobId: params.jobId,
+                    slices: pdfBuffers,
+                });
+                await jobRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({
+                    prepManifest: {
+                        ...(existingManifest && reusedPrep ? existingManifest : {}),
+                        fingerprint,
+                        slices: sliceRefs,
+                        pdfsOmitidos,
+                        splitNotices,
+                    },
+                    updatedAt: firestore_1.FieldValue.serverTimestamp(),
+                }));
+            }
+            catch (sliceErr) {
+                console.warn("Não foi possível gravar fatias de prep; a continuação vai fatiar de novo:", sliceErr instanceof Error ? sliceErr.message : sliceErr);
             }
         }
-        for (const [src, count] of bySource) {
-            splitNotices.push(`${src} (dividido em ${count} partes por tamanho/contexto — análise consolidada)`);
-        }
-        if (splitNotices.length > 0) {
-            console.log(`PDFs grandes fatiados: ${splitNotices.join("; ")}`);
-        }
+        stageMs.split = splitTimer();
         const pdfsOmitidosComAviso = [...pdfsOmitidos, ...splitNotices];
         totalBytes = pdfBuffers.reduce((sum, pdf) => sum + pdf.buffer.length, 0);
         filesIncluded = pdfBuffersLimited.length;
         filesOmitted = pdfsOmitidos.length;
         lastStage = "chunk";
         let tipoBase;
-        if (isValidTipo(data.tipoRelatorio)) {
+        if (reusedPrep && isValidTipo(existingManifest?.tipoRelatorio)) {
+            tipoBase = existingManifest.tipoRelatorio;
+        }
+        else if (isValidTipo(data.tipoRelatorio)) {
             tipoBase = data.tipoRelatorio;
         }
         else if (pdfBuffersLimited.length > 0) {
@@ -535,6 +741,7 @@ async function runAnaliseJob(params) {
             return { tipo, config };
         });
         await updateJob(jobRef, solicitacaoRef, "analyzing", 55, "normas");
+        const normasTimer = stageTimer();
         const tipoAnaliseId = typeof data.tipoAnaliseId === "string" ? data.tipoAnaliseId.trim() : "";
         const tipoAnaliseDescricao = typeof data.tipoAnaliseDescricao === "string"
             ? data.tipoAnaliseDescricao.trim()
@@ -562,39 +769,51 @@ async function runAnaliseJob(params) {
         }
         // Normas custom do perfil com PDF (Storage/URL) — anexar como arquivo, não só texto
         if (perfilFirestore?.normasCustom?.length) {
-            for (const norma of perfilFirestore.normasCustom) {
+            const customPendentes = perfilFirestore.normasCustom.filter((norma) => {
                 if (!perfilFirestore.normasFontes.includes(norma.id))
-                    continue;
+                    return false;
                 if (!norma.arquivoUrl?.trim())
-                    continue;
+                    return false;
                 if (normasMap.has(norma.id))
-                    continue;
+                    return false;
+                return true;
+            });
+            const customBaixadas = await (0, mapPool_1.mapPool)(customPendentes, 3, async (norma) => {
                 try {
                     const buffer = await downloadStorageFile(norma.arquivoUrl.trim());
                     if (!buffer?.length)
-                        continue;
-                    normasMap.set(norma.id, {
-                        fonte: {
-                            id: norma.id,
-                            titulo: norma.titulo,
-                            orgao: norma.orgao,
-                            ano: norma.ano ?? 0,
-                            pdf: norma.arquivoNome || `${norma.id}.pdf`,
-                            descricao: norma.descricao,
-                            requerPdf: true,
-                        },
-                        buffer,
-                    });
-                    normasCustomPdfIds.push(norma.id);
+                        return { norma, buffer: null, failed: false };
+                    return { norma, buffer, failed: false };
                 }
                 catch (err) {
-                    normasCustomPdfFalhas.push(norma.id);
                     console.warn(`Falha ao baixar norma custom ${norma.id}:`, err instanceof Error ? err.message : err);
+                    return { norma, buffer: null, failed: true };
                 }
+            });
+            for (const item of customBaixadas) {
+                if (item.failed || !item.buffer) {
+                    if (item.failed)
+                        normasCustomPdfFalhas.push(item.norma.id);
+                    continue;
+                }
+                normasMap.set(item.norma.id, {
+                    fonte: {
+                        id: item.norma.id,
+                        titulo: item.norma.titulo,
+                        orgao: item.norma.orgao,
+                        ano: item.norma.ano ?? 0,
+                        pdf: item.norma.arquivoNome || `${item.norma.id}.pdf`,
+                        descricao: item.norma.descricao,
+                        requerPdf: true,
+                    },
+                    buffer: item.buffer,
+                });
+                normasCustomPdfIds.push(item.norma.id);
             }
         }
         const normasPDFs = Array.from(normasMap.values());
         normasPdfCount = normasPDFs.length;
+        stageMs.normas = normasTimer();
         const dadosForm = {
             titulo: data.titulo ?? "",
             tipoObra: data.tipoObra ?? "",
@@ -722,7 +941,16 @@ async function runAnaliseJob(params) {
                 ? String(data.tipoIntervencaoDetalhado)
                 : null,
         });
-        if (escopoAnalise.incluirDocumentosProjeto && pdfBuffersLimited.length > 0) {
+        const ragTimer = stageTimer();
+        if (reusedPrep && existingManifest) {
+            documentRagBlock = existingManifest.documentRagBlock;
+            documentRagChunkIds = existingManifest.documentRagChunkIds;
+            if (existingManifest.documentRagTelemetry) {
+                documentRagTelemetry = existingManifest.documentRagTelemetry;
+            }
+            console.log(`Job ${params.jobId}: reusando RAG do manifesto de prep.`);
+        }
+        else if (escopoAnalise.incluirDocumentosProjeto && pdfBuffersLimited.length > 0) {
             try {
                 const extractionPlan = (0, pipeline_1.planPdfTextExtraction)(pdfBuffersLimited, {
                     maxPdfs: DOCUMENT_RAG_MAX_PDFS,
@@ -739,10 +967,21 @@ async function runAnaliseJob(params) {
                         return acc;
                     }, {}),
                 };
-                const chunks = await (0, pipeline_1.extractPdfTextChunks)(extractionPlan.selected, {
-                    maxChunksPerPdf: 5,
-                    maxTextCharsPerPdf: 50_000,
-                });
+                const indexed = await (0, documentIndexService_1.loadDocumentChunksFromIndex)(db, params.solicitacaoId, extractionPlan.selected
+                    .filter((pdf) => Boolean(pdf.url))
+                    .map((pdf) => ({ url: pdf.url, sizeBytes: pdf.buffer.length })), COLLECTION);
+                const urlsNoIndice = new Set(extractionPlan.selected
+                    .map((pdf) => pdf.url)
+                    .filter((url) => Boolean(url) && !indexed.missUrls.some((miss) => miss.url === url)));
+                const faltantes = extractionPlan.selected.filter((pdf) => !pdf.url || !urlsNoIndice.has(pdf.url));
+                const extraidos = faltantes.length
+                    ? await (0, pipeline_1.extractPdfTextChunks)(faltantes, {
+                        maxChunksPerPdf: 5,
+                        maxTextCharsPerPdf: 50_000,
+                    })
+                    : [];
+                const chunks = [...indexed.chunks, ...extraidos];
+                documentRagTelemetry.cacheHits = indexed.cacheHits;
                 const selectedChunks = await (0, pipeline_1.selecionarChunksRelevantes)({
                     chunks,
                     query: ragQueryText || requisitosFormatados,
@@ -760,6 +999,31 @@ async function runAnaliseJob(params) {
             catch (ragDocErr) {
                 console.warn("RAG documental falhou; seguindo com PDFs anexados:", ragDocErr);
             }
+        }
+        stageMs.rag = ragTimer();
+        releaseSplitSourceBuffers(pdfBuffersLimited, pdfBuffers);
+        const manifestoPrep = {
+            fingerprint,
+            tipoRelatorio: tipoBase,
+            normaIds: normasPDFs.map((norma) => norma.fonte.id),
+            pdfsOmitidos,
+            splitNotices,
+            documentRagBlock,
+            documentRagChunkIds,
+            documentRagTelemetry,
+            slices: existingManifest?.slices ?? [],
+        };
+        try {
+            const jobAfterPrep = await jobRef.get();
+            const slicesSalvas = (0, prepManifest_1.parsePrepManifest)(jobAfterPrep.data()?.prepManifest)?.slices ?? [];
+            manifestoPrep.slices = slicesSalvas.length > 0 ? slicesSalvas : manifestoPrep.slices;
+            await jobRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({
+                prepManifest: manifestoPrep,
+                updatedAt: firestore_1.FieldValue.serverTimestamp(),
+            }));
+        }
+        catch (manifestErr) {
+            console.warn("Falha ao gravar manifesto de prep:", manifestErr instanceof Error ? manifestErr.message : manifestErr);
         }
         if (tipoAnaliseId) {
             try {
@@ -1037,6 +1301,7 @@ async function runAnaliseJob(params) {
             }
         };
         lastStage = "analyze";
+        const analyzeTimer = stageTimer();
         for (let i = 0; i < plannedBatches.length; i++) {
             if (completedSourceBatches.has(i)) {
                 console.log(`Job ${params.jobId}: lote ${i + 1}/${plannedBatches.length} ja processado; pulando.`);
@@ -1103,8 +1368,10 @@ async function runAnaliseJob(params) {
                 return;
             }
         }
+        stageMs.analyze = analyzeTimer();
         await updateJob(jobRef, solicitacaoRef, "generating_report", 88, "parecer");
         lastStage = "consolidate";
+        const consolidateTimer = stageTimer();
         const mergedChecklist = (0, pipeline_1.mergeChecklistItems)(batchResults.map((b) => b.checklist));
         const mergedDados = (0, pipeline_1.mergeDadosExtraidos)(batchResults.map((b) => b.dadosExtraidos));
         const mergedConferencia = (0, pipeline_1.mergeConferenciaInputs)(batchResults.map((b) => b.conferenciaInputs));
@@ -1227,8 +1494,10 @@ async function runAnaliseJob(params) {
             ...(assertividadeScore ? { assertividadeScore } : {}),
         }));
         lastStage = "consolidate";
+        stageMs.consolidate = consolidateTimer();
         const telemetry = {
             durationMs: Date.now() - startedMs,
+            durationTotalMs: Date.now() - jobStartedAtMs,
             totalBytes,
             tokensUsed: result.tokensUsed ?? null,
             filesIncluded,
@@ -1237,6 +1506,10 @@ async function runAnaliseJob(params) {
             normasPdfCount,
             normasCustomPdfIds,
             normasCustomPdfFalhas,
+            downloadCount,
+            downloadSkippedByLimit,
+            continuationCount,
+            stageMs,
             documentRag: documentRagTelemetry,
             failedStage: null,
             errorCode: null,
@@ -1307,6 +1580,7 @@ async function runAnaliseJob(params) {
         const message = classified.message;
         const telemetry = {
             durationMs: Date.now() - startedMs,
+            durationTotalMs: Date.now() - jobStartedAtMs,
             totalBytes,
             tokensUsed: null,
             filesIncluded,
@@ -1314,6 +1588,10 @@ async function runAnaliseJob(params) {
             normasPdfCount,
             normasCustomPdfIds,
             normasCustomPdfFalhas,
+            downloadCount,
+            downloadSkippedByLimit,
+            continuationCount,
+            stageMs,
             failedStage: lastStage,
             errorCode: code,
         };

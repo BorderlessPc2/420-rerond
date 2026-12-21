@@ -39,6 +39,14 @@
         { "fieldPath": "autor", "order": "ASCENDING" },
         { "fieldPath": "em", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "solicitacoes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "processoId", "order": "ASCENDING" },
+        { "fieldPath": "numeroRevisao", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

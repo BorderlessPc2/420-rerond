@@ -1,8 +1,15 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
-import { buildFirebaseDownloadUrl, indexPdfBuffer, storagePathFromFirebaseUrl } from "./documentIndexService";
+import {
+  buildFirebaseDownloadUrl,
+  indexPdfBuffer,
+  isDocumentIndexReady,
+  storagePathFromFirebaseUrl,
+} from "./documentIndexService";
+import { mapPool } from "./mapPool";
 
 const SOLICITACOES_COLLECTION = process.env.FIRESTORE_SOLICITACOES_COLLECTION?.trim() || "solicitacoes";
+const REINDEX_CONCURRENCY = 2;
 
 export async function reindexSolicitacaoDocumentos(params: {
   db: Firestore;
@@ -16,17 +23,28 @@ export async function reindexSolicitacaoDocumentos(params: {
   const arquivos = Array.isArray(data.arquivos) ? (data.arquivos as string[]) : [];
   const metas = Array.isArray(data.arquivosMeta) ? data.arquivosMeta : [];
   const pdfUrls = arquivos.filter((url) => url.toLowerCase().includes(".pdf"));
-  let indexed = 0;
-  let failed = 0;
   const bucket = getStorage().bucket();
-  for (const url of pdfUrls) {
+
+  const results = await mapPool(pdfUrls, REINDEX_CONCURRENCY, async (url) => {
     const meta = metas.find((m: { url?: string }) => m.url === url);
     const storagePath = storagePathFromFirebaseUrl(url);
-    if (!storagePath) {
-      failed += 1;
-      continue;
-    }
+    if (!storagePath) return "failed" as const;
+    const metaSize =
+      typeof meta?.tamanhoBytes === "number"
+        ? meta.tamanhoBytes
+        : typeof meta?.sizeBytes === "number"
+          ? meta.sizeBytes
+          : undefined;
     try {
+      const alreadyReady = await isDocumentIndexReady({
+        db: params.db,
+        solicitacaoId: params.solicitacaoId,
+        storagePath,
+        sizeBytes: metaSize,
+        collectionName: collection,
+      });
+      if (alreadyReady) return "skipped" as const;
+
       const [buffer] = await bucket.file(storagePath).download();
       const nome = meta?.nome ? String(meta.nome) : storagePath.split("/").pop() || "documento.pdf";
       const fileUrl = meta?.url ? String(meta.url) : buildFirebaseDownloadUrl(bucket.name, storagePath);
@@ -38,14 +56,19 @@ export async function reindexSolicitacaoDocumentos(params: {
         fileUrl,
         nome,
         tipoDocumento: meta?.tipoDocumento ? String(meta.tipoDocumento) : "desconhecido",
-        sizeBytes: meta?.sizeBytes ?? buffer.length,
+        sizeBytes: metaSize ?? buffer.length,
         buffer,
       });
-      indexed += 1;
+      return "indexed" as const;
     } catch (err) {
-      failed += 1;
       console.warn(`reindex failed ${params.solicitacaoId}/${storagePath}:`, err instanceof Error ? err.message : err);
+      return "failed" as const;
     }
-  }
-  return { indexed, failed };
+  });
+
+  return {
+    indexed: results.filter((item) => item === "indexed").length,
+    skipped: results.filter((item) => item === "skipped").length,
+    failed: results.filter((item) => item === "failed").length,
+  };
 }

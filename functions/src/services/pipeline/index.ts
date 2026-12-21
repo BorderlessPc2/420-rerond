@@ -33,5 +33,5 @@ export {
   buildSynthesizeParecerPrompt,
   summarizeChecklistForSynthesis,
 } from "./consolidateBatchResults";
-export type { AnaliseTelemetry, DocumentBatchItem, PlannedBatch, PipelineStage } from "./types";
+export type { AnaliseStageMs, AnaliseTelemetry, DocumentBatchItem, PlannedBatch, PipelineStage } from "./types";
 export type { PdfSlice, SplitPdfOptions } from "./pdfSplit";
