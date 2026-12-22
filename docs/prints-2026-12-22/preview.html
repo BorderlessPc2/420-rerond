@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Prints — gaps da análise IA 22/12/2026</title>
+  <link rel="stylesheet" href="../../src/components/AnaliseProgressOverlay.css" />
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #e8eef6; color: #12233f; font: 15px/1.45 "Segoe UI", Arial, sans-serif; }
+    .app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+    .side { background: #fff; border-right: 1px solid #d7e2f0; padding: 22px 16px; }
+    .side strong { display: block; font-size: 1.15rem; color: #163a72; }
+    .side small { color: #5b6f8a; }
+    .nav { margin-top: 28px; display: grid; gap: 6px; }
+    .nav span { padding: 8px 10px; border-radius: 8px; color: #5b6f8a; }
+    .nav .on { background: #eef4fb; color: #163a72; font-weight: 600; }
+    .main { padding: 28px 36px 48px; }
+    h1 { font-size: 1.8rem; margin: 0 0 8px; }
+    p.lead { color: #5b6f8a; margin: 0 0 20px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .card { background: #fff; border: 1px solid #d7e2f0; border-radius: 14px; padding: 16px 18px; }
+    .card h2 { margin: 0 0 6px; font-size: 1.05rem; }
+    .meta { color: #5b6f8a; font-size: .86rem; }
+    .chip { display: inline-block; margin-top: 10px; padding: 4px 8px; border-radius: 999px; background: #eef4ff; color: #0f2f73; font-size: .75rem; font-weight: 650; }
+    .note { margin-top: 18px; color: #5b6f8a; font-size: .8rem; }
+    .hidden { display: none !important; }
+    .apo-minimized-copy span { white-space: normal; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="side">
+      <strong>Baseinfra</strong>
+      <small>Solicitações</small>
+      <div class="nav">
+        <span>Dashboard</span>
+        <span class="on">Solicitações</span>
+        <span>Nova solicitação</span>
+        <span>Métricas IA</span>
+      </div>
+    </aside>
+    <main class="main">
+      <h1>Solicitações</h1>
+      <p class="lead">Print de conferência com dados de exemplo. O app publicado exige login.</p>
+      <div class="grid">
+        <article class="card">
+          <h2>Acesso industrial km 142</h2>
+          <div class="meta">ECO101 · PAC · Viabilidade · BR-101</div>
+          <span class="chip">Análise em andamento · 58%</span>
+        </article>
+        <article class="card">
+          <h2>Ocupação faixa de domínio</h2>
+          <div class="meta">Motiva · POC · Executivo · SP-330</div>
+          <span class="chip">Na fila</span>
+        </article>
+      </div>
+    </main>
+  </div>
+
+  <div class="apo-overlay" id="tela-1">
+    <div class="apo-card">
+      <div class="apo-brand-row">
+        <img src="../../public/logo420.png" alt="BaseInfra" class="apo-brand-logo" />
+        <div class="apo-brand-actions"><span class="apo-brand-badge">Análise por IA</span></div>
+      </div>
+      <h2 class="apo-title">Gerando relatório técnico</h2>
+      <p class="apo-subtitle">Processando <strong>Acesso industrial km 142</strong> · <span class="apo-concessionaria">ECO101</span></p>
+      <div class="apo-percent-block">
+        <div class="apo-percent">46%</div>
+        <div class="apo-current-stage">
+          <div>
+            <div class="apo-current-label">Extraindo documentos do projeto</div>
+            <div class="apo-current-detail">Preparando PDFs grandes</div>
+          </div>
+        </div>
+      </div>
+      <div class="apo-bar"><div class="apo-bar-fill" style="width:46%"></div></div>
+      <ul class="apo-stages">
+        <li class="apo-stage apo-stage-done"><span class="apo-stage-text">Preparando análise</span></li>
+        <li class="apo-stage apo-stage-current"><span class="apo-stage-text">Extraindo documentos do projeto</span></li>
+        <li class="apo-stage"><span class="apo-stage-text">Analisando conformidade com IA</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="apo-minimized hidden" id="tela-2">
+    <button type="button" class="apo-minimized-main">
+      <span class="apo-minimized-icon">✦</span>
+      <div class="apo-minimized-copy">
+        <strong>Análise em andamento</strong>
+        <span>58% · Selecionando trechos dos documentos</span>
+      </div>
+      <div class="apo-minimized-bar"><div class="apo-minimized-bar-fill" style="width:58%"></div></div>
+    </button>
+    <button type="button" class="apo-minimized-expand">▣</button>
+  </div>
+
+  <div class="apo-overlay hidden" id="tela-3">
+    <div class="apo-card">
+      <div class="apo-brand-row">
+        <img src="../../public/logo420.png" alt="BaseInfra" class="apo-brand-logo" />
+        <div class="apo-brand-actions"><span class="apo-brand-badge">Análise por IA</span></div>
+      </div>
+      <h2 class="apo-title">Gerando relatório técnico</h2>
+      <p class="apo-subtitle">Processando <strong>Acesso industrial km 142</strong> · <span class="apo-concessionaria">ECO101</span></p>
+      <div class="apo-percent-block">
+        <div class="apo-percent">68%</div>
+        <div class="apo-current-stage">
+          <div>
+            <div class="apo-current-label">Analisando conformidade com IA</div>
+            <div class="apo-current-detail">Continuando a análise em nova etapa</div>
+          </div>
+        </div>
+      </div>
+      <div class="apo-bar"><div class="apo-bar-fill" style="width:68%"></div></div>
+      <ul class="apo-stages">
+        <li class="apo-stage apo-stage-done"><span class="apo-stage-text">Extraindo documentos do projeto</span></li>
+        <li class="apo-stage apo-stage-current"><span class="apo-stage-text">Analisando conformidade com IA</span></li>
+        <li class="apo-stage"><span class="apo-stage-text">Gerando relatório técnico</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <script>
+    const tela = new URLSearchParams(location.search).get('tela') || '1'
+    document.getElementById('tela-1').classList.toggle('hidden', tela !== '1')
+    document.getElementById('tela-2').classList.toggle('hidden', tela !== '2')
+    document.getElementById('tela-3').classList.toggle('hidden', tela !== '3')
+  </script>
+</body>
+</html>
