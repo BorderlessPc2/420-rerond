@@ -4,6 +4,8 @@ import {
   buildFirebaseDownloadUrl,
   documentIndexDocId,
   indexPdfBuffer,
+  isDocumentIndexReady,
+  patchDocumentIndexMeta,
 } from "./documentIndexService";
 
 const SOLICITACOES_COLLECTION =
@@ -13,9 +15,9 @@ const SOLICITACOES_PREFIX = `${SOLICITACOES_COLLECTION}/`;
 export function parseSolicitacaoStoragePath(storagePath: string) {
   if (!storagePath.startsWith(SOLICITACOES_PREFIX)) return null;
   const segments = storagePath.split("/").filter(Boolean);
-  if (segments.length < 3) return null;
+  if (segments.length !== 3) return null;
   const solicitacaoId = segments[1];
-  const filename = segments[segments.length - 1] ?? "";
+  const filename = segments[2] ?? "";
   return {
     solicitacaoId,
     isPdf: filename.toLowerCase().endsWith(".pdf"),
@@ -32,7 +34,6 @@ export async function preprocessSolicitacaoStorageObject(params: {
 
   const db = getFirestore();
   const bucket = getStorage().bucket(params.bucketName);
-  const [buffer] = await bucket.file(params.storagePath).download();
   const nome = params.storagePath.split("/").pop() ?? "documento.pdf";
   const solicitacaoRef = db.collection(SOLICITACOES_COLLECTION).doc(parsed.solicitacaoId);
   const solicitacaoSnap = await solicitacaoRef.get();
@@ -45,6 +46,26 @@ export async function preprocessSolicitacaoStorageObject(params: {
   });
   const fileUrl = meta?.url ? String(meta.url) : fileUrlGuess;
   const tipoDocumento = meta?.tipoDocumento ? String(meta.tipoDocumento) : "desconhecido";
+  const nomeMeta = meta?.nome ? String(meta.nome) : nome;
+
+  const alreadyReady = await isDocumentIndexReady({
+    db,
+    solicitacaoId: parsed.solicitacaoId,
+    storagePath: params.storagePath,
+    sizeBytes: params.sizeBytes,
+  });
+  if (alreadyReady) {
+    await patchDocumentIndexMeta({
+      db,
+      solicitacaoId: parsed.solicitacaoId,
+      storagePath: params.storagePath,
+      nome: nomeMeta,
+      tipoDocumento,
+    });
+    return { skipped: true as const };
+  }
+
+  const [buffer] = await bucket.file(params.storagePath).download();
 
   try {
     const chunkCount = await indexPdfBuffer({

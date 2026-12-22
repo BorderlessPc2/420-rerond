@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { metaSizeBytes, planPdfDownloads, storagePathFromArquivoUrl } from "./pdfDownloadPlan";
+import {
+  candidatesForSizeResolve,
+  metaSizeBytes,
+  planPdfDownloads,
+  storagePathFromArquivoUrl,
+} from "./pdfDownloadPlan";
 
 describe("planPdfDownloads", () => {
   it("não baixa PDF de outro volume", () => {
@@ -32,6 +37,43 @@ describe("planPdfDownloads", () => {
       { maxCount: 18, maxBytesPerFile: 35 * 1024 * 1024 },
     );
     expect(plan.toDownload).toHaveLength(1);
+  });
+
+  it("PDF sem volumeId entra na análise de volume", () => {
+    const plan = planPdfDownloads(
+      [
+        { url: "a", filename: "legado.pdf", sizeBytes: 1000 },
+        { url: "b", filename: "outro.pdf", volumeId: "vol-2", sizeBytes: 1000 },
+      ],
+      { volumeId: "vol-1", maxCount: 18, maxBytesPerFile: 35 * 1024 * 1024 },
+    );
+    expect(plan.toDownload.map((item) => item.filename)).toEqual(["legado.pdf"]);
+    expect(plan.skippedOtherVolume.map((item) => item.filename)).toEqual(["outro.pdf"]);
+  });
+
+  it("arquivo sem tamanho disputa o teto pela prioridade técnica", () => {
+    const plan = planPdfDownloads(
+      [
+        { url: "a", filename: "cronograma.pdf", tipoDocumento: "cronograma", sizeBytes: 1000 },
+        { url: "b", filename: "memorial.pdf", tipoDocumento: "memorial_descritivo" },
+      ],
+      { maxCount: 1, maxBytesPerFile: 35 * 1024 * 1024 },
+    );
+    expect(plan.toDownload.map((item) => item.filename)).toEqual(["memorial.pdf"]);
+    expect(plan.omittedByLimit.some((motivo) => motivo.includes("cronograma.pdf"))).toBe(true);
+  });
+});
+
+describe("candidatesForSizeResolve", () => {
+  it("não pede metadata de PDF de outro volume", () => {
+    const selected = candidatesForSizeResolve(
+      [
+        { url: "a", filename: "memorial.pdf", volumeId: "vol-1" },
+        { url: "b", filename: "art.pdf", volumeId: "vol-2" },
+      ],
+      "vol-1",
+    );
+    expect(selected.map((item) => item.url)).toEqual(["a"]);
   });
 });
 

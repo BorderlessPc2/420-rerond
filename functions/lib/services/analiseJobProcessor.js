@@ -10,6 +10,7 @@ const documentIndexService_1 = require("./documentIndexService");
 const mapPool_1 = require("./mapPool");
 const pdfDownloadPlan_1 = require("./pdfDownloadPlan");
 const prepManifest_1 = require("./prepManifest");
+const analisePrepReuse_1 = require("./analisePrepReuse");
 const openaiService_1 = require("./openaiService");
 const normasService_1 = require("./normasService");
 const prompts_1 = require("../config/prompts");
@@ -62,7 +63,16 @@ async function updateJob(jobRef, solicitacaoRef, state, progress, stage, extra =
         heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
         ...extra,
     });
-    await jobRef.update(payload);
+    await Promise.all([
+        jobRef.update(payload),
+        jobRef.collection("progress").doc("live").set((0, firestoreSanitizer_1.sanitizeForFirestore)({
+            state,
+            progress,
+            stage,
+            heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        }), { merge: true }),
+    ]);
     if (options.mirrorSolicitacao === false)
         return;
     await solicitacaoRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({
@@ -354,12 +364,8 @@ async function loadContextoRevisaoAnterior(currentSolicitacaoId, processoId, num
             .where("numeroRevisao", "==", prevLabel)
             .limit(5)
             .get();
-        if (snap.empty) {
-            snap = await db
-                .collection("solicitacoes")
-                .where("processoId", "==", processoId)
-                .get();
-        }
+        if (snap.empty)
+            return null;
     }
     catch (indexErr) {
         console.warn("Query de revisão anterior sem índice; usando leitura do processo:", indexErr instanceof Error ? indexErr.message : indexErr);
@@ -506,6 +512,8 @@ async function runAnaliseJob(params) {
     const normasCustomPdfFalhas = [];
     let jobStartedAtMs = startedMs;
     let continuationCount = 0;
+    let previousStageMs;
+    let previousDownloadCount = 0;
     try {
         const jobSnap = await jobRef.get();
         if (!jobSnap.exists) {
@@ -515,6 +523,11 @@ async function runAnaliseJob(params) {
         const startedAtRaw = jobData.startedAt;
         jobStartedAtMs = startedAtRaw?.toMillis?.() ?? startedMs;
         continuationCount = Number(jobData.continuationCount ?? 0);
+        previousStageMs =
+            jobData.stageMsAccum && typeof jobData.stageMsAccum === "object"
+                ? jobData.stageMsAccum
+                : undefined;
+        previousDownloadCount = Number(jobData.downloadCountAccum ?? 0);
         const continuation = jobData.continuation;
         if (!(0, jobGuards_1.canStartAnaliseJob)({
             state: typeof jobData.state === "string" ? jobData.state : undefined,
@@ -558,6 +571,8 @@ async function runAnaliseJob(params) {
         const arquivos = Array.isArray(data.arquivos) ? data.arquivos : [];
         const arquivosMeta = parseArquivosMeta(data.arquivosMeta);
         const concessionariaId = data.concessionariaId ? String(data.concessionariaId) : null;
+        const tipoAnaliseIdEarly = typeof data.tipoAnaliseId === "string" ? data.tipoAnaliseId.trim() : "";
+        const tipoAnalisePromise = (0, tipoAnaliseService_1.getTipoAnaliseFromFirestore)(tipoAnaliseIdEarly || null);
         const perfilFirestore = await (0, concessionariaPerfilService_1.getConcessionariaPerfilFromFirestore)(concessionariaId);
         const promptProfileFromFirestore = perfilFirestore?.promptProfile &&
             ["eco101", "motiva", "arteris"].includes(perfilFirestore.promptProfile)
@@ -566,80 +581,76 @@ async function runAnaliseJob(params) {
         const promptProfileRaw = promptProfileFromFirestore ?? (0, concessionariaProfiles_1.resolveConcessionariaPromptProfile)(concessionariaId);
         const promptProfile = promptProfileRaw === "custom" ? "default" : promptProfileRaw;
         const isProfile = (0, concessionariaProfiles_1.isProfileConcessionaria)(concessionariaId) || Boolean(perfilFirestore?.perfilCompleto);
-        await updateJob(jobRef, solicitacaoRef, "extracting", 28, "pdfs");
         const existingManifest = (0, prepManifest_1.parsePrepManifest)(jobData.prepManifest);
         const pdfUrls = arquivos.filter((url) => url.toLowerCase().includes(".pdf"));
-        const downloadTimer = stageTimer();
-        const candidates = await (0, mapPool_1.mapPool)(pdfUrls, 6, async (url) => {
+        const volumeId = etapa?.tipo === "volume" ? etapa.volumeId : null;
+        const storedSizes = jobData.prepResolvedSizes && typeof jobData.prepResolvedSizes === "object"
+            ? jobData.prepResolvedSizes
+            : undefined;
+        const roughCandidates = (0, analisePrepReuse_1.applyResolvedPrepSizes)(pdfUrls.map((url) => {
             const meta = arquivosMeta.find((m) => m.url === url);
-            const sizeBytes = await resolvePdfSizeBytes(url, meta?.tamanhoBytes);
             return {
                 url,
                 filename: meta?.nome || extractFilenameFromUrl(url),
                 tipoDocumento: meta?.tipoDocumento,
                 volumeId: meta?.volumeId,
-                sizeBytes,
+                sizeBytes: (0, pdfDownloadPlan_1.metaSizeBytes)(meta),
             };
-        });
-        const downloadPlan = (0, pdfDownloadPlan_1.planPdfDownloads)(candidates, {
-            volumeId: etapa?.tipo === "volume" ? etapa.volumeId : null,
+        }), storedSizes);
+        const sizedPool = (0, pdfDownloadPlan_1.candidatesForSizeResolve)(roughCandidates, volumeId);
+        const downloadTimer = stageTimer();
+        const sizedCandidates = await (0, mapPool_1.mapPool)(sizedPool, 6, async (item) => ({
+            ...item,
+            sizeBytes: await resolvePdfSizeBytes(item.url, item.sizeBytes),
+        }));
+        const downloadPlan = (0, pdfDownloadPlan_1.planPdfDownloads)(sizedCandidates, {
+            volumeId,
             maxCount: MAX_PDFS_PROJETO,
             maxBytesPerFile: MAX_PDF_SIZE_BYTES,
         });
         downloadSkippedByLimit = downloadPlan.omittedByLimit.length;
         const fingerprint = (0, prepManifest_1.buildPrepFingerprint)({
-            urls: candidates.map((item) => ({ url: item.url, sizeBytes: item.sizeBytes })),
+            urls: (0, analisePrepReuse_1.fingerprintUrlsFromPlan)(downloadPlan.toDownload),
             etapaTipo: etapa?.tipo ?? null,
             etapaVolumeId: etapa?.volumeId ?? null,
             tipoRelatorio: typeof data.tipoRelatorio === "string" ? data.tipoRelatorio : null,
         });
         const reusedPrep = (0, prepManifest_1.prepManifestMatches)(existingManifest, fingerprint);
+        const continuingWithPrep = continuationCount > 0 && reusedPrep;
+        await updateJob(jobRef, solicitacaoRef, continuingWithPrep ? "analyzing" : "extracting", continuingWithPrep ? 68 : 28, continuingWithPrep ? "continuation" : "pdfs");
+        void jobRef.set((0, firestoreSanitizer_1.sanitizeForFirestore)({ prepResolvedSizes: (0, analisePrepReuse_1.resolvedPrepSizeMap)(sizedCandidates) }), { merge: true }).catch(() => undefined);
         let pdfBuffers = [];
         let pdfBuffersLimited = [];
         let pdfsOmitidos = downloadPlan.omittedByLimit;
         let splitNotices = reusedPrep ? existingManifest.splitNotices : [];
-        const cachedSlices = reusedPrep ? await loadPrepSlices(existingManifest.slices) : null;
-        if (cachedSlices && cachedSlices.length > 0) {
-            pdfBuffers = cachedSlices.map((slice) => ({
-                filename: slice.filename,
-                buffer: slice.buffer,
-                url: slice.url,
-                tipoDocumento: slice.tipoDocumento,
-                sourceFilename: slice.sourceFilename,
-                partIndex: slice.partIndex,
-                partCount: slice.partCount,
-                pageStart: slice.pageStart,
-                pageEnd: slice.pageEnd,
-                sizeBytes: slice.sizeBytes || slice.buffer.length,
-            }));
-            const seen = new Set();
-            for (const slice of pdfBuffers) {
-                const key = slice.url || slice.sourceFilename;
-                if (seen.has(key))
-                    continue;
-                seen.add(key);
-                pdfBuffersLimited.push({
-                    filename: slice.sourceFilename,
-                    buffer: slice.buffer,
-                    url: slice.url || "",
-                    tipoDocumento: slice.tipoDocumento,
-                });
-            }
-            downloadCount = cachedSlices.length;
-            pdfsOmitidos = existingManifest.pdfsOmitidos;
-            console.log(`Job ${params.jobId}: reusando ${cachedSlices.length} fatias de prep.`);
-        }
-        else {
+        const savedSlices = (0, prepManifest_1.parsePrepSlices)(jobData.prepManifest);
+        const splitSources = new Set(savedSlices.map((slice) => slice.sourceFilename || slice.filename));
+        const cachedSlices = reusedPrep && savedSlices.length > 0
+            ? await loadPrepSlices(savedSlices)
+            : null;
+        let skipSplit = false;
+        let sliceRefsForManifest = reusedPrep ? savedSlices : [];
+        const downloadItems = async (items) => {
             const pdfBuffersRaw = [];
             let baixados = 0;
             let lastMirrorMs = 0;
-            const urlsToDownload = downloadPlan.toDownload;
-            await (0, mapPool_1.mapPool)(urlsToDownload, 3, async (item, index) => {
-                const now = Date.now();
-                const mirror = now - lastMirrorMs >= SOLICITACAO_PROGRESS_MIRROR_MS;
-                if (mirror)
-                    lastMirrorMs = now;
-                await updateJob(jobRef, solicitacaoRef, "extracting", 28 + Math.round((baixados / Math.max(urlsToDownload.length, 1)) * 16), `pdf ${index + 1}/${urlsToDownload.length}: ${item.filename}`, {}, { mirrorSolicitacao: mirror || index === 0 });
+            let mirrorLock = Promise.resolve();
+            await (0, mapPool_1.mapPool)(items, 3, async (item, index) => {
+                let mirror = false;
+                const previous = mirrorLock;
+                mirrorLock = previous.then(() => {
+                    const now = Date.now();
+                    if (index === 0 || now - lastMirrorMs >= SOLICITACAO_PROGRESS_MIRROR_MS) {
+                        lastMirrorMs = now;
+                        mirror = true;
+                    }
+                });
+                await mirrorLock;
+                void updateJob(jobRef, solicitacaoRef, continuingWithPrep ? "analyzing" : "extracting", continuingWithPrep
+                    ? 68
+                    : 28 + Math.round((baixados / Math.max(items.length, 1)) * 16), continuingWithPrep
+                    ? "continuation"
+                    : `pdf ${index + 1}/${items.length}: ${item.filename}`, {}, { mirrorSolicitacao: mirror }).catch(() => undefined);
                 try {
                     const buffer = await downloadStorageFile(item.url);
                     pdfBuffersRaw.push({
@@ -656,6 +667,93 @@ async function runAnaliseJob(params) {
                     baixados += 1;
                 }
             });
+            return pdfBuffersRaw;
+        };
+        if (cachedSlices && cachedSlices.length > 0) {
+            const loadedSlices = cachedSlices.map((slice) => ({
+                filename: slice.filename,
+                buffer: slice.buffer,
+                url: slice.url,
+                tipoDocumento: slice.tipoDocumento,
+                sourceFilename: slice.sourceFilename,
+                partIndex: slice.partIndex,
+                partCount: slice.partCount,
+                pageStart: slice.pageStart,
+                pageEnd: slice.pageEnd,
+                sizeBytes: slice.sizeBytes || slice.buffer.length,
+            }));
+            const unsplitItems = downloadPlan.toDownload.filter((item) => !splitSources.has(item.filename));
+            const unsplitRaw = unsplitItems.length > 0 ? await downloadItems(unsplitItems) : [];
+            const limitedUnsplit = aplicarLimitesPdf(unsplitRaw);
+            pdfBuffersLimited = [
+                ...limitedUnsplit.incluidos.map((pdf) => ({
+                    filename: pdf.filename,
+                    buffer: pdf.buffer,
+                    url: pdf.url || "",
+                    tipoDocumento: pdf.tipoDocumento,
+                })),
+            ];
+            const seen = new Set();
+            for (const slice of loadedSlices) {
+                const key = slice.url || slice.sourceFilename;
+                if (seen.has(key))
+                    continue;
+                seen.add(key);
+                pdfBuffersLimited.push({
+                    filename: slice.sourceFilename,
+                    buffer: slice.buffer,
+                    url: slice.url || "",
+                    tipoDocumento: slice.tipoDocumento,
+                });
+            }
+            pdfBuffers = [
+                ...limitedUnsplit.incluidos.map((pdf) => ({
+                    filename: pdf.filename,
+                    buffer: pdf.buffer,
+                    url: pdf.url,
+                    tipoDocumento: pdf.tipoDocumento,
+                    sourceFilename: pdf.filename,
+                    partIndex: 0,
+                    partCount: 1,
+                    pageStart: 1,
+                    pageEnd: 1,
+                    sizeBytes: pdf.buffer.length,
+                })),
+                ...loadedSlices,
+            ];
+            downloadCount = (0, analisePrepReuse_1.countSourcePdfDownloads)(pdfBuffers);
+            pdfsOmitidos = existingManifest.pdfsOmitidos;
+            skipSplit = true;
+            console.log(`Job ${params.jobId}: reusando ${cachedSlices.length} fatias de prep.`);
+        }
+        else if (reusedPrep) {
+            const pdfBuffersRaw = await downloadItems(downloadPlan.toDownload);
+            downloadCount = pdfBuffersRaw.length;
+            const limited = aplicarLimitesPdf(pdfBuffersRaw);
+            pdfBuffersLimited = limited.incluidos.map((pdf) => ({
+                filename: pdf.filename,
+                buffer: pdf.buffer,
+                url: pdf.url || "",
+                tipoDocumento: pdf.tipoDocumento,
+            }));
+            pdfsOmitidos = [...downloadPlan.omittedByLimit, ...limited.omitidos];
+            downloadSkippedByLimit = pdfsOmitidos.length;
+            pdfBuffers = pdfBuffersLimited.map((pdf) => ({
+                filename: pdf.filename,
+                buffer: pdf.buffer,
+                url: pdf.url,
+                tipoDocumento: pdf.tipoDocumento,
+                sourceFilename: pdf.filename,
+                partIndex: 0,
+                partCount: 1,
+                pageStart: 1,
+                pageEnd: 1,
+                sizeBytes: pdf.buffer.length,
+            }));
+            skipSplit = true;
+        }
+        else {
+            const pdfBuffersRaw = await downloadItems(downloadPlan.toDownload);
             downloadCount = pdfBuffersRaw.length;
             const limited = aplicarLimitesPdf(pdfBuffersRaw);
             pdfBuffersLimited = limited.incluidos.map((pdf) => ({
@@ -670,7 +768,8 @@ async function runAnaliseJob(params) {
         stageMs.download = downloadTimer();
         lastStage = "extract";
         const splitTimer = stageTimer();
-        if (pdfBuffers.length === 0) {
+        if (!skipSplit && pdfBuffers.length === 0) {
+            await updateJob(jobRef, solicitacaoRef, "extracting", 46, "fatiando");
             const splitOpts = {
                 maxBytesPerPart: analysisLimits_1.PDF_PART_MAX_BYTES,
                 maxTokensPerPart: analysisLimits_1.PDF_PART_MAX_TOKENS,
@@ -693,17 +792,20 @@ async function runAnaliseJob(params) {
                 console.log(`PDFs grandes fatiados: ${splitNotices.join("; ")}`);
             }
             try {
-                const sliceRefs = await savePrepSlices({
-                    collection: COLLECTION,
-                    solicitacaoId: params.solicitacaoId,
-                    jobId: params.jobId,
-                    slices: pdfBuffers,
-                });
+                const splitOnly = pdfBuffers.filter((item) => (item.partCount ?? 1) > 1);
+                sliceRefsForManifest = splitOnly.length > 0
+                    ? await savePrepSlices({
+                        collection: COLLECTION,
+                        solicitacaoId: params.solicitacaoId,
+                        jobId: params.jobId,
+                        slices: splitOnly,
+                    })
+                    : [];
                 await jobRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({
                     prepManifest: {
                         ...(existingManifest && reusedPrep ? existingManifest : {}),
                         fingerprint,
-                        slices: sliceRefs,
+                        slices: sliceRefsForManifest,
                         pdfsOmitidos,
                         splitNotices,
                     },
@@ -728,6 +830,7 @@ async function runAnaliseJob(params) {
             tipoBase = data.tipoRelatorio;
         }
         else if (pdfBuffersLimited.length > 0) {
+            await updateJob(jobRef, solicitacaoRef, continuingWithPrep ? "analyzing" : "extracting", 50, "tipo");
             tipoBase = await inferTipoRelatorio(pdfBuffersLimited, jobRef, solicitacaoRef);
         }
         else {
@@ -742,11 +845,11 @@ async function runAnaliseJob(params) {
         });
         await updateJob(jobRef, solicitacaoRef, "analyzing", 55, "normas");
         const normasTimer = stageTimer();
-        const tipoAnaliseId = typeof data.tipoAnaliseId === "string" ? data.tipoAnaliseId.trim() : "";
+        const tipoAnaliseId = tipoAnaliseIdEarly;
         const tipoAnaliseDescricao = typeof data.tipoAnaliseDescricao === "string"
             ? data.tipoAnaliseDescricao.trim()
             : "";
-        const tipoAnaliseDoc = await (0, tipoAnaliseService_1.getTipoAnaliseFromFirestore)(tipoAnaliseId || null);
+        const tipoAnaliseDoc = await tipoAnalisePromise;
         const normasMap = new Map();
         // Prioridade de normas: TipoAnalise → perfil concessionária → fallback por tipoRelatorio
         const normasDoTipo = tipoAnaliseDoc?.normasFontes?.filter(Boolean) ?? [];
@@ -894,24 +997,36 @@ async function runAnaliseJob(params) {
         ]
             .filter(Boolean)
             .join("\n");
+        const storedPrepContext = jobData.prepContext && typeof jobData.prepContext === "object"
+            ? jobData.prepContext
+            : null;
+        const reusePrepContext = reusedPrep && storedPrepContext && storedPrepContext.fingerprint === fingerprint;
         let contextoMemoriaAnterior = null;
-        try {
-            const contextoVersao = loadContextoVersaoAnteriorMesmaSolicitacao(params.solicitacaoId, data);
-            let contextoRevisao = null;
+        if (reusePrepContext) {
+            contextoMemoriaAnterior =
+                typeof storedPrepContext.contextoMemoriaAnterior === "string"
+                    ? storedPrepContext.contextoMemoriaAnterior
+                    : null;
+        }
+        else {
             try {
-                contextoRevisao = await loadContextoRevisaoAnterior(params.solicitacaoId, data.processoId ? String(data.processoId) : null, data.numeroRevisao ? String(data.numeroRevisao) : null);
+                const contextoVersao = loadContextoVersaoAnteriorMesmaSolicitacao(params.solicitacaoId, data);
+                let contextoRevisao = null;
+                try {
+                    contextoRevisao = await loadContextoRevisaoAnterior(params.solicitacaoId, data.processoId ? String(data.processoId) : null, data.numeroRevisao ? String(data.numeroRevisao) : null);
+                }
+                catch (ctxErr) {
+                    console.warn("Falha ao carregar contexto da revisão anterior do processo:", ctxErr);
+                }
+                contextoMemoriaAnterior = mergeContextosMemoria(contextoVersao, contextoRevisao);
+                if (contextoMemoriaAnterior) {
+                    console.log(`Contexto de memória/reanálise carregado para solicitação ${params.solicitacaoId}` +
+                        `${contextoVersao ? " [versão]" : ""}${contextoRevisao ? " [revisão]" : ""}`);
+                }
             }
             catch (ctxErr) {
-                console.warn("Falha ao carregar contexto da revisão anterior do processo:", ctxErr);
+                console.warn("Falha ao carregar contexto de memória da análise anterior:", ctxErr);
             }
-            contextoMemoriaAnterior = mergeContextosMemoria(contextoVersao, contextoRevisao);
-            if (contextoMemoriaAnterior) {
-                console.log(`Contexto de memória/reanálise carregado para solicitação ${params.solicitacaoId}` +
-                    `${contextoVersao ? " [versão]" : ""}${contextoRevisao ? " [revisão]" : ""}`);
-            }
-        }
-        catch (ctxErr) {
-            console.warn("Falha ao carregar contexto de memória da análise anterior:", ctxErr);
         }
         let feedbackBlock = "";
         let feedbackIdsInjetados = [];
@@ -942,6 +1057,9 @@ async function runAnaliseJob(params) {
                 : null,
         });
         const ragTimer = stageTimer();
+        if (!(reusedPrep && existingManifest)) {
+            await updateJob(jobRef, solicitacaoRef, continuingWithPrep ? "analyzing" : "extracting", 58, "rag");
+        }
         if (reusedPrep && existingManifest) {
             documentRagBlock = existingManifest.documentRagBlock;
             documentRagChunkIds = existingManifest.documentRagChunkIds;
@@ -1011,12 +1129,14 @@ async function runAnaliseJob(params) {
             documentRagBlock,
             documentRagChunkIds,
             documentRagTelemetry,
-            slices: existingManifest?.slices ?? [],
+            slices: sliceRefsForManifest,
         };
         try {
             const jobAfterPrep = await jobRef.get();
-            const slicesSalvas = (0, prepManifest_1.parsePrepManifest)(jobAfterPrep.data()?.prepManifest)?.slices ?? [];
-            manifestoPrep.slices = slicesSalvas.length > 0 ? slicesSalvas : manifestoPrep.slices;
+            const mergedManifest = (0, prepManifest_1.mergePrepManifestSlices)(manifestoPrep, jobAfterPrep.data()?.prepManifest);
+            manifestoPrep.slices = mergedManifest.slices.length > 0
+                ? mergedManifest.slices
+                : sliceRefsForManifest;
             await jobRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({
                 prepManifest: manifestoPrep,
                 updatedAt: firestore_1.FieldValue.serverTimestamp(),
@@ -1025,42 +1145,68 @@ async function runAnaliseJob(params) {
         catch (manifestErr) {
             console.warn("Falha ao gravar manifesto de prep:", manifestErr instanceof Error ? manifestErr.message : manifestErr);
         }
-        if (tipoAnaliseId) {
-            try {
-                const feedbacks = await (0, feedbackAprendizadoService_1.listFeedbacksAprovadosParaAnalise)({
+        const contextTimer = stageTimer();
+        if (reusePrepContext) {
+            feedbackBlock = typeof storedPrepContext.feedbackBlock === "string" ? storedPrepContext.feedbackBlock : "";
+            goldenBlock = typeof storedPrepContext.goldenBlock === "string" ? storedPrepContext.goldenBlock : "";
+            feedbackIdsInjetados = Array.isArray(storedPrepContext.feedbackIdsInjetados)
+                ? storedPrepContext.feedbackIdsInjetados.map(String)
+                : [];
+            goldenCaseIdsInjetados = Array.isArray(storedPrepContext.goldenCaseIdsInjetados)
+                ? storedPrepContext.goldenCaseIdsInjetados.map(String)
+                : [];
+        }
+        else if (tipoAnaliseId) {
+            const [feedbacksResult, goldensResult] = await Promise.allSettled([
+                (0, feedbackAprendizadoService_1.listFeedbacksAprovadosParaAnalise)({
                     tipoAnaliseId,
                     organizacaoId: concessionariaId,
                     concessionariaId,
                     maxItems: 12,
                     queryText: ragQueryText,
-                });
+                }),
+                (0, goldenCaseService_1.listGoldenCasesAprovadosParaAnalise)({
+                    tipoAnaliseId,
+                    organizacaoId: concessionariaId,
+                    concessionariaId,
+                    maxItems: 5,
+                    queryText: ragQueryText,
+                }),
+            ]);
+            if (feedbacksResult.status === "fulfilled") {
+                const feedbacks = feedbacksResult.value;
                 feedbackBlock = (0, feedbackAprendizadoService_1.buildFeedbackAprendizadoPromptBlock)(feedbacks);
                 feedbackIdsInjetados = feedbacks.map((item) => item.id);
                 if (feedbackIdsInjetados.length > 0) {
                     console.log(`Feedbacks aprovados injetados (${feedbackIdsInjetados.length}) para tipo ${tipoAnaliseId}: ${feedbackIdsInjetados.join(", ")}`);
                 }
             }
-            catch (fbErr) {
-                console.warn("Falha ao carregar feedbacks de aprendizado:", fbErr);
+            else {
+                console.warn("Falha ao carregar feedbacks de aprendizado:", feedbacksResult.reason);
             }
-            try {
-                const goldens = await (0, goldenCaseService_1.listGoldenCasesAprovadosParaAnalise)({
-                    tipoAnaliseId,
-                    organizacaoId: concessionariaId,
-                    concessionariaId,
-                    maxItems: 5,
-                    queryText: ragQueryText,
-                });
+            if (goldensResult.status === "fulfilled") {
+                const goldens = goldensResult.value;
                 goldenBlock = (0, goldenCaseService_1.buildGoldenCasesPromptBlock)(goldens);
                 goldenCaseIdsInjetados = goldens.map((item) => item.id);
                 if (goldenCaseIdsInjetados.length > 0) {
                     console.log(`Golden cases injetados (${goldenCaseIdsInjetados.length}) para tipo ${tipoAnaliseId}: ${goldenCaseIdsInjetados.join(", ")}`);
                 }
             }
-            catch (gcErr) {
-                console.warn("Falha ao carregar golden cases:", gcErr);
+            else {
+                console.warn("Falha ao carregar golden cases:", goldensResult.reason);
             }
         }
+        stageMs.context = contextTimer();
+        void jobRef.set((0, firestoreSanitizer_1.sanitizeForFirestore)({
+            prepContext: {
+                fingerprint,
+                feedbackBlock,
+                goldenBlock,
+                contextoMemoriaAnterior,
+                feedbackIdsInjetados,
+                goldenCaseIdsInjetados,
+            },
+        }), { merge: true }).catch(() => undefined);
         const contextBudget = (0, contextBudget_1.allocateContextBudget)({
             maxTokens: analysisLimits_1.BATCH_MAX_TOKENS,
             blocks: {
@@ -1363,6 +1509,8 @@ async function runAnaliseJob(params) {
                         lastBatchIndex: i,
                         requestedAt: firestore_1.FieldValue.serverTimestamp(),
                     },
+                    stageMsAccum: (0, analisePrepReuse_1.mergeStageMs)(previousStageMs, stageMs),
+                    downloadCountAccum: previousDownloadCount + downloadCount,
                 });
                 console.log(`Job ${params.jobId}: execucao pausada para continuacao apos lote ${i + 1}/${plannedBatches.length}.`);
                 return;
@@ -1506,10 +1654,10 @@ async function runAnaliseJob(params) {
             normasPdfCount,
             normasCustomPdfIds,
             normasCustomPdfFalhas,
-            downloadCount,
+            downloadCount: previousDownloadCount + downloadCount,
             downloadSkippedByLimit,
             continuationCount,
-            stageMs,
+            stageMs: (0, analisePrepReuse_1.mergeStageMs)(previousStageMs, stageMs),
             documentRag: documentRagTelemetry,
             failedStage: null,
             errorCode: null,
@@ -1588,10 +1736,10 @@ async function runAnaliseJob(params) {
             normasPdfCount,
             normasCustomPdfIds,
             normasCustomPdfFalhas,
-            downloadCount,
+            downloadCount: previousDownloadCount + downloadCount,
             downloadSkippedByLimit,
             continuationCount,
-            stageMs,
+            stageMs: (0, analisePrepReuse_1.mergeStageMs)(previousStageMs, stageMs),
             failedStage: lastStage,
             errorCode: code,
         };

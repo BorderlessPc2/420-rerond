@@ -295,6 +295,11 @@ service cloud.firestore {
       match /analiseJobs/{jobId} {
         allow read: if request.auth != null && platformModulo('solicitacoes');
         allow write: if false;
+
+        match /progress/{progressId} {
+          allow read: if request.auth != null && platformModulo('solicitacoes');
+          allow write: if false;
+        }
       }
     }
 

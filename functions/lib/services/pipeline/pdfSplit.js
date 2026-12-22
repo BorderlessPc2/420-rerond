@@ -7,6 +7,7 @@ exports.expandPdfsForContext = expandPdfsForContext;
 exports.buildPdfPartContextLabel = buildPdfPartContextLabel;
 exports.isLikelyContextWindowError = isLikelyContextWindowError;
 const pdf_lib_1 = require("pdf-lib");
+const mapPool_1 = require("../mapPool");
 const estimateTokens_1 = require("./estimateTokens");
 function partFilename(sourceFilename, partIndex, partCount, pageStart, pageEnd) {
     const base = sourceFilename.replace(/\.pdf$/i, "") || "documento";
@@ -124,36 +125,32 @@ async function splitPdfByPages(buffer, sourceFilename, options = {}) {
  * Expande lista de PDFs: arquivos grandes viram várias fatias; demais passam intactos.
  */
 async function expandPdfsForContext(pdfs, options = {}) {
-    const out = [];
-    for (const pdf of pdfs) {
+    const expanded = await (0, mapPool_1.mapPool)(pdfs, 2, async (pdf) => {
         if (!shouldSplitPdf(pdf.buffer.length, options)) {
-            out.push({
-                ...pdf,
-                sourceFilename: pdf.filename,
-                partIndex: 0,
-                partCount: 1,
-                pageStart: 1,
-                pageEnd: 1,
-                sizeBytes: pdf.buffer.length,
-            });
-            continue;
+            return [{
+                    ...pdf,
+                    sourceFilename: pdf.filename,
+                    partIndex: 0,
+                    partCount: 1,
+                    pageStart: 1,
+                    pageEnd: 1,
+                    sizeBytes: pdf.buffer.length,
+                }];
         }
         const slices = await splitPdfByPages(pdf.buffer, pdf.filename, options);
-        for (const slice of slices) {
-            out.push({
-                ...pdf,
-                filename: slice.filename,
-                buffer: slice.buffer,
-                sourceFilename: slice.sourceFilename,
-                partIndex: slice.partIndex,
-                partCount: slice.partCount,
-                pageStart: slice.pageStart,
-                pageEnd: slice.pageEnd,
-                sizeBytes: slice.sizeBytes,
-            });
-        }
-    }
-    return out;
+        return slices.map((slice) => ({
+            ...pdf,
+            filename: slice.filename,
+            buffer: slice.buffer,
+            sourceFilename: slice.sourceFilename,
+            partIndex: slice.partIndex,
+            partCount: slice.partCount,
+            pageStart: slice.pageStart,
+            pageEnd: slice.pageEnd,
+            sizeBytes: slice.sizeBytes,
+        }));
+    });
+    return expanded.flat();
 }
 /** Label de contexto para o modelo (não marcar ausência por estar em outra parte). */
 function buildPdfPartContextLabel(slice) {

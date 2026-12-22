@@ -1,4 +1,5 @@
 import { PDFDocument } from "pdf-lib";
+import { mapPool } from "../mapPool";
 import { estimateTokensFromBytes } from "./estimateTokens";
 
 export type PdfSlice = {
@@ -169,10 +170,9 @@ export async function expandPdfsForContext<
   pdfs: T[],
   options: SplitPdfOptions = {},
 ): Promise<Array<T & PdfSlice>> {
-  const out: Array<T & PdfSlice> = [];
-  for (const pdf of pdfs) {
+  const expanded = await mapPool(pdfs, 2, async (pdf) => {
     if (!shouldSplitPdf(pdf.buffer.length, options)) {
-      out.push({
+      return [{
         ...pdf,
         sourceFilename: pdf.filename,
         partIndex: 0,
@@ -180,25 +180,22 @@ export async function expandPdfsForContext<
         pageStart: 1,
         pageEnd: 1,
         sizeBytes: pdf.buffer.length,
-      });
-      continue;
+      }];
     }
     const slices = await splitPdfByPages(pdf.buffer, pdf.filename, options);
-    for (const slice of slices) {
-      out.push({
-        ...pdf,
-        filename: slice.filename,
-        buffer: slice.buffer,
-        sourceFilename: slice.sourceFilename,
-        partIndex: slice.partIndex,
-        partCount: slice.partCount,
-        pageStart: slice.pageStart,
-        pageEnd: slice.pageEnd,
-        sizeBytes: slice.sizeBytes,
-      });
-    }
-  }
-  return out;
+    return slices.map((slice) => ({
+      ...pdf,
+      filename: slice.filename,
+      buffer: slice.buffer,
+      sourceFilename: slice.sourceFilename,
+      partIndex: slice.partIndex,
+      partCount: slice.partCount,
+      pageStart: slice.pageStart,
+      pageEnd: slice.pageEnd,
+      sizeBytes: slice.sizeBytes,
+    }));
+  });
+  return expanded.flat();
 }
 
 /** Label de contexto para o modelo (não marcar ausência por estar em outra parte). */

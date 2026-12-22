@@ -1,7 +1,23 @@
 import { FieldValue, type DocumentReference, getFirestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 import { sanitizeForFirestore } from "./firestoreSanitizer";
 import type { ClassifiedAnalysisFailure } from "./analysisPolicy";
 import { clearRunningAndPromote } from "./analiseQueueService";
+
+async function deleteJobPrepObjects(jobRef: DocumentReference, collection: string) {
+  const solicitacaoId = jobRef.parent.parent?.id;
+  if (!solicitacaoId) return;
+  const prefix = `${collection}/${solicitacaoId}/analiseJobs/${jobRef.id}/prep/`;
+  try {
+    const [files] = await getStorage().bucket().getFiles({ prefix });
+    await Promise.all(files.map((file) => file.delete().catch(() => undefined)));
+  } catch (err) {
+    console.warn(
+      `Falha ao limpar fatias de prep ${prefix}:`,
+      err instanceof Error ? err.message : err,
+    );
+  }
+}
 
 const terminalState = (category?: string) => category === "insufficient_credits" || category === "billing_disabled" || category === "quota_exceeded" ? "blocked" : "failed";
 
@@ -70,6 +86,19 @@ export async function finalizeAnalysisJob(params: {
   const queueUserId =
     createdBy
     ?? (typeof jobPreview.data()?.createdBy === "string" ? jobPreview.data()!.createdBy : null);
+
+  const terminalLiveState = params.failure ? terminalState(params.failure.category) : params.state;
+  await params.jobRef.collection("progress").doc("live").set(
+    sanitizeForFirestore({
+      state: terminalLiveState,
+      progress: params.progress,
+      heartbeatAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }),
+    { merge: true },
+  ).catch(() => undefined);
+
+  await deleteJobPrepObjects(params.jobRef, collection);
 
   if (queueUserId) {
     await clearRunningAndPromote({

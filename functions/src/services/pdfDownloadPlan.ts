@@ -38,6 +38,14 @@ export function metaSizeBytes(meta: {
  * Recorta volume e aplica teto de quantidade/tamanho ANTES do download.
  * Sem tamanho conhecido, o arquivo segue para download (o caller reaplica o teto depois).
  */
+export function candidatesForSizeResolve(
+  candidates: PdfDownloadCandidate[],
+  volumeId?: string | null,
+): PdfDownloadCandidate[] {
+  if (!volumeId) return candidates;
+  return candidates.filter((item) => !item.volumeId || item.volumeId === volumeId);
+}
+
 export function planPdfDownloads(
   candidates: PdfDownloadCandidate[],
   options: {
@@ -50,30 +58,21 @@ export function planPdfDownloads(
   const inVolume: PdfDownloadCandidate[] = [];
 
   for (const item of candidates) {
-    if (options.volumeId && item.volumeId !== options.volumeId) {
+    if (options.volumeId && item.volumeId && item.volumeId !== options.volumeId) {
       skippedOtherVolume.push(item);
       continue;
     }
     inVolume.push(item);
   }
 
-  const withKnownSize = inVolume.filter((item) => typeof item.sizeBytes === "number" && item.sizeBytes > 0);
-  const unknownSize = inVolume.filter((item) => !(typeof item.sizeBytes === "number" && item.sizeBytes > 0));
-
-  const selected = selectDocumentosPorPrioridade(
-    withKnownSize.map((item) => ({ ...item, sizeBytes: item.sizeBytes as number })),
-    { maxCount: options.maxCount, maxBytesPerFile: options.maxBytesPerFile },
-  );
-
-  const remainingSlots = Math.max(0, options.maxCount - selected.incluidos.length);
-  const unknownKept = unknownSize.slice(0, remainingSlots);
-  const unknownOmitted = unknownSize.slice(remainingSlots).map(
-    (item) => `${item.filename} (limite de ${options.maxCount} PDFs; prioridade menor que os incluídos)`,
-  );
+  const selected = selectDocumentosPorPrioridade(inVolume, {
+    maxCount: options.maxCount,
+    maxBytesPerFile: options.maxBytesPerFile,
+  });
 
   return {
-    toDownload: [...selected.incluidos, ...unknownKept],
+    toDownload: selected.incluidos,
     skippedOtherVolume,
-    omittedByLimit: [...selected.omitidos.map((o) => o.motivo), ...unknownOmitted],
+    omittedByLimit: selected.omitidos.map((o) => o.motivo),
   };
 }

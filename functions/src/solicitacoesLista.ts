@@ -57,6 +57,7 @@ const CAMPOS_JOB_ATIVO = [
   "status",
   "analisadoPorIA",
   "analiseVersaoAtual",
+  "createdBy",
 ] as const;
 
 function serializarTimestamp(value: unknown): string | null {
@@ -93,11 +94,16 @@ export async function handleListSolicitacoesLeve(
   const db = getFirestore();
 
   if (action === "jobsAtivos") {
+    const uid = request.auth?.uid;
+    if (!uid) {
+      throw new HttpsError("unauthenticated", "Autenticação obrigatória.");
+    }
     const snap = await db
       .collection(COLLECTION)
+      .where("createdBy", "==", uid)
       .where("activeAnaliseJobId", "!=", null)
       .select(...CAMPOS_JOB_ATIVO)
-      .limit(5)
+      .limit(20)
       .get();
     return {
       items: snap.docs.map((doc) => mapDoc(doc.id, doc.data())),

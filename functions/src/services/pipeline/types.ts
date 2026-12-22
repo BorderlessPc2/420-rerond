@@ -15,6 +15,7 @@ export type AnaliseStageMs = {
   rag?: number;
   analyze?: number;
   consolidate?: number;
+  context?: number;
 };
 
 export type AnaliseTelemetry = {

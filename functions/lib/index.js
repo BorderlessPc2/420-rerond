@@ -513,15 +513,17 @@ exports.watchdogAnaliseJobs = (0, scheduler_1.onSchedule)({ schedule: "every 1 m
             });
         }
     }
-    let solicitationCursor;
-    let solicitationMore = true;
-    while (solicitationMore) {
-        let query = firestore.collection(COLLECTION).orderBy("__name__").limit(pageSize);
-        if (solicitationCursor)
-            query = query.startAfter(solicitationCursor);
-        const snapshot = await query.get();
-        solicitationMore = snapshot.size === pageSize;
-        solicitationCursor = snapshot.docs.at(-1);
+    let orphanCursor;
+    let orphanHasMore = true;
+    while (orphanHasMore) {
+        let orphanQuery = firestore.collection(COLLECTION)
+            .where("activeAnaliseJobId", "!=", null)
+            .limit(pageSize);
+        if (orphanCursor)
+            orphanQuery = orphanQuery.startAfter(orphanCursor);
+        const snapshot = await orphanQuery.get();
+        orphanHasMore = snapshot.size === pageSize;
+        orphanCursor = snapshot.docs.at(-1);
         for (const solicitationSnapshot of snapshot.docs) {
             const data = solicitationSnapshot.data();
             const activeJobId = typeof data.activeAnaliseJobId === "string" ? data.activeAnaliseJobId : "";
@@ -571,7 +573,7 @@ exports.continueAnaliseJob = (0, firestore_2.onDocumentUpdated)({
     const continuationRef = db.collection(COLLECTION).doc(solicitacaoId).collection("analiseJobs").doc(jobId);
     const solicitacaoRef = db.collection(COLLECTION).doc(solicitacaoId);
     const halt = (0, analysisPolicy_1.resolveContinuationHalt)({
-        stale: (0, analysisPolicy_1.isJobStale)("continuation_waiting", after.updatedAt?.toMillis?.() ?? now, now),
+        stale: (0, analysisPolicy_1.isJobStale)("continuation_waiting", after.heartbeatAt?.toMillis?.() ?? after.updatedAt?.toMillis?.() ?? now, now),
         deadlineExceeded: Boolean(deadlineAt && deadlineAt <= now),
         canContinue: (0, analysisPolicy_1.canContinueJob)({
             continuationCount: Number(after.continuationCount ?? 0),
@@ -849,8 +851,8 @@ exports.onSolicitacaoArquivosMetaUpdated = (0, firestore_2.onDocumentUpdated)({
 exports.preprocessSolicitacaoDocument = (0, storage_2.onObjectFinalized)({
     bucket: "rerond-c747b.firebasestorage.app",
     region: "us-east1",
-    timeoutSeconds: 120,
-    memory: "512MiB",
+    timeoutSeconds: 300,
+    memory: "1GiB",
 }, async (event) => {
     const storagePath = event.data.name;
     const bucketName = event.data.bucket;

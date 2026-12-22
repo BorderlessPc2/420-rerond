@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.planPdfTextExtraction = planPdfTextExtraction;
 exports.extractPdfTextChunks = extractPdfTextChunks;
 const pdf_parse_1 = require("pdf-parse");
+const mapPool_1 = require("../mapPool");
 const chunkText_1 = require("./chunkText");
 function normalizeText(value) {
     return value.replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").trim();
@@ -54,8 +55,8 @@ async function extractPdfTextChunks(pdfs, options = {}) {
     const overlapChars = options.overlapChars ?? 300;
     const maxChunksPerPdf = options.maxChunksPerPdf ?? 6;
     const maxTextCharsPerPdf = options.maxTextCharsPerPdf ?? 60_000;
-    const chunks = [];
-    for (const pdf of pdfs) {
+    const extracted = await (0, mapPool_1.mapPool)(pdfs, 2, async (pdf) => {
+        const chunks = [];
         let parser = null;
         try {
             parser = new pdf_parse_1.PDFParse({ data: pdf.buffer });
@@ -64,7 +65,7 @@ async function extractPdfTextChunks(pdfs, options = {}) {
             });
             const text = normalizeText(result.text).slice(0, maxTextCharsPerPdf);
             if (!text)
-                continue;
+                return chunks;
             const sourceName = pdf.sourceFilename || pdf.filename;
             const textChunks = (0, chunkText_1.chunkText)(text, maxCharsPerChunk, overlapChars).slice(0, maxChunksPerPdf);
             for (const chunk of textChunks) {
@@ -86,7 +87,8 @@ async function extractPdfTextChunks(pdfs, options = {}) {
                 await parser.destroy().catch(() => undefined);
             }
         }
-    }
-    return chunks;
+        return chunks;
+    });
+    return extracted.flat();
 }
 //# sourceMappingURL=pdfTextExtractor.js.map

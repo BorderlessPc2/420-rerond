@@ -52,6 +52,30 @@ export function buildPrepFingerprint(input: PrepFingerprintInput): string {
   return createHash("sha256").update(payload).digest("hex");
 }
 
+export function parsePrepSlices(raw: unknown): PrepSliceRef[] {
+  if (!raw || typeof raw !== "object") return [];
+  const data = raw as Record<string, unknown>;
+  if (!Array.isArray(data.slices)) return [];
+  return data.slices
+    .filter((item) => item && typeof item === "object")
+    .map((item) => {
+      const slice = item as Record<string, unknown>;
+      return {
+        filename: String(slice.filename ?? ""),
+        sourceFilename: String(slice.sourceFilename ?? slice.filename ?? ""),
+        partIndex: Number(slice.partIndex ?? 0),
+        partCount: Number(slice.partCount ?? 1),
+        pageStart: Number(slice.pageStart ?? 1),
+        pageEnd: Number(slice.pageEnd ?? 1),
+        sizeBytes: Number(slice.sizeBytes ?? 0),
+        url: slice.url ? String(slice.url) : undefined,
+        tipoDocumento: slice.tipoDocumento ? String(slice.tipoDocumento) : undefined,
+        storagePath: String(slice.storagePath ?? ""),
+      };
+    })
+    .filter((slice) => slice.filename && slice.storagePath);
+}
+
 export function parsePrepManifest(raw: unknown): PrepManifest | null {
   if (!raw || typeof raw !== "object") return null;
   const data = raw as Record<string, unknown>;
@@ -71,27 +95,13 @@ export function parsePrepManifest(raw: unknown): PrepManifest | null {
       data.documentRagTelemetry && typeof data.documentRagTelemetry === "object"
         ? (data.documentRagTelemetry as PrepManifest["documentRagTelemetry"])
         : undefined,
-    slices: Array.isArray(data.slices)
-      ? data.slices
-          .filter((item) => item && typeof item === "object")
-          .map((item) => {
-            const slice = item as Record<string, unknown>;
-            return {
-              filename: String(slice.filename ?? ""),
-              sourceFilename: String(slice.sourceFilename ?? slice.filename ?? ""),
-              partIndex: Number(slice.partIndex ?? 0),
-              partCount: Number(slice.partCount ?? 1),
-              pageStart: Number(slice.pageStart ?? 1),
-              pageEnd: Number(slice.pageEnd ?? 1),
-              sizeBytes: Number(slice.sizeBytes ?? 0),
-              url: slice.url ? String(slice.url) : undefined,
-              tipoDocumento: slice.tipoDocumento ? String(slice.tipoDocumento) : undefined,
-              storagePath: String(slice.storagePath ?? ""),
-            };
-          })
-          .filter((slice) => slice.filename && slice.storagePath)
-      : [],
+    slices: parsePrepSlices(raw),
   };
+}
+
+export function mergePrepManifestSlices(manifest: PrepManifest, partialRaw: unknown): PrepManifest {
+  if (manifest.slices.length > 0) return manifest;
+  return { ...manifest, slices: parsePrepSlices(partialRaw) };
 }
 
 export function prepManifestMatches(manifest: PrepManifest | null, fingerprint: string): boolean {

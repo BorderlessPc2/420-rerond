@@ -23,26 +23,16 @@ export async function providerCall(params: {
       heartbeatAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
-    transaction.update(params.solicitacaoRef, {
-      heartbeatAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
   });
 
   const keepaliveMs = 45_000;
   const keepalive = setInterval(() => {
-    void params.jobRef
-      .update({
-        heartbeatAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      })
-      .catch(() => undefined);
-    void params.solicitacaoRef
-      .update({
-        heartbeatAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      })
-      .catch(() => undefined);
+    const heartbeat = {
+      heartbeatAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    void params.jobRef.update(heartbeat).catch(() => undefined);
+    void params.jobRef.collection("progress").doc("live").set(heartbeat, { merge: true }).catch(() => undefined);
   }, keepaliveMs);
 
   try {

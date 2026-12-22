@@ -128,19 +128,66 @@ export function subscribeAnaliseJob(
   onChange: (job: AnaliseJob) => void,
   onError?: (error: Error) => void,
 ): Unsubscribe {
-  const ref = doc(db, 'solicitacoes', solicitacaoId, 'analiseJobs', jobId)
+  const jobRef = doc(db, 'solicitacoes', solicitacaoId, 'analiseJobs', jobId)
+  const liveRef = doc(db, 'solicitacoes', solicitacaoId, 'analiseJobs', jobId, 'progress', 'live')
+  let latestJob: AnaliseJob | null = null
+  let unsubJob: Unsubscribe | null = null
 
-  return onSnapshot(
-    ref,
+  const emit = () => {
+    if (latestJob) onChange(latestJob)
+  }
+
+  const applyJobSnap = (raw: Record<string, unknown>, id: string) => {
+    latestJob = parseJob(solicitacaoId, id, raw)
+    emit()
+  }
+
+  const ensureJobListener = () => {
+    if (unsubJob) return
+    unsubJob = onSnapshot(
+      jobRef,
+      (snap) => {
+        if (!snap.exists()) return
+        applyJobSnap(snap.data() as Record<string, unknown>, snap.id)
+      },
+      (error) => {
+        console.error('Erro ao acompanhar job de análise:', error)
+        onError?.(error)
+      },
+    )
+  }
+
+  const unsubLive = onSnapshot(
+    liveRef,
     (snap) => {
-      if (!snap.exists()) return
-      onChange(parseJob(solicitacaoId, snap.id, snap.data() as Record<string, unknown>))
+      if (!snap.exists()) {
+        ensureJobListener()
+        return
+      }
+      const live = snap.data() as Record<string, unknown>
+      const state = (live.state as AnaliseJob['state']) ?? latestJob?.state ?? 'queued'
+      latestJob = {
+        ...(latestJob ?? parseJob(solicitacaoId, jobId, {})),
+        state,
+        progress: typeof live.progress === 'number' ? live.progress : latestJob?.progress ?? 0,
+        stage: live.stage ? String(live.stage) : latestJob?.stage,
+        heartbeatAt: toDate(live.heartbeatAt) ?? latestJob?.heartbeatAt,
+        updatedAt: toDate(live.updatedAt) ?? latestJob?.updatedAt,
+      }
+      emit()
+      if (TERMINAL_JOB_STATES.includes(state)) {
+        ensureJobListener()
+      }
     },
-    (error) => {
-      console.error('Erro ao acompanhar job de análise:', error)
-      onError?.(error)
+    () => {
+      ensureJobListener()
     },
   )
+
+  return () => {
+    unsubLive()
+    unsubJob?.()
+  }
 }
 
 export function waitForAnaliseJob(

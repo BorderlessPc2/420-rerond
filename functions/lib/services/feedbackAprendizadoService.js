@@ -101,11 +101,23 @@ async function listFeedbacksAprovadosParaAnalise(params) {
     const concessionariaId = params.concessionariaId?.trim() || null;
     try {
         const db = (0, firestore_1.getFirestore)();
-        const snap = await db
-            .collection(COLLECTION)
-            .where("status", "==", "aprovado")
-            .limit(80)
-            .get();
+        let snap;
+        try {
+            snap = await db
+                .collection(COLLECTION)
+                .where("status", "==", "aprovado")
+                .where("tipoAnaliseId", "==", tipoId)
+                .limit(80)
+                .get();
+        }
+        catch (indexErr) {
+            console.warn("Query de feedbacks sem índice; usando leitura ampla:", indexErr instanceof Error ? indexErr.message : indexErr);
+            snap = await db
+                .collection(COLLECTION)
+                .where("status", "==", "aprovado")
+                .limit(80)
+                .get();
+        }
         let candidates = snap.docs
             .map((doc) => parseDoc(doc.id, doc.data()))
             .filter((item) => Boolean(item))

@@ -4,6 +4,7 @@ import {
   buildFirebaseDownloadUrl,
   indexPdfBuffer,
   isDocumentIndexReady,
+  patchDocumentIndexMeta,
   storagePathFromFirebaseUrl,
 } from "./documentIndexService";
 import { mapPool } from "./mapPool";
@@ -29,13 +30,18 @@ export async function reindexSolicitacaoDocumentos(params: {
     const meta = metas.find((m: { url?: string }) => m.url === url);
     const storagePath = storagePathFromFirebaseUrl(url);
     if (!storagePath) return "failed" as const;
-    const metaSize =
+    let metaSize =
       typeof meta?.tamanhoBytes === "number"
         ? meta.tamanhoBytes
         : typeof meta?.sizeBytes === "number"
           ? meta.sizeBytes
           : undefined;
     try {
+      if (!(typeof metaSize === "number" && metaSize > 0)) {
+        const [metadata] = await bucket.file(storagePath).getMetadata();
+        const resolved = Number(metadata.size);
+        if (Number.isFinite(resolved) && resolved > 0) metaSize = resolved;
+      }
       const alreadyReady = await isDocumentIndexReady({
         db: params.db,
         solicitacaoId: params.solicitacaoId,
@@ -43,7 +49,17 @@ export async function reindexSolicitacaoDocumentos(params: {
         sizeBytes: metaSize,
         collectionName: collection,
       });
-      if (alreadyReady) return "skipped" as const;
+      if (alreadyReady) {
+        await patchDocumentIndexMeta({
+          db: params.db,
+          solicitacaoId: params.solicitacaoId,
+          storagePath,
+          nome: meta?.nome ? String(meta.nome) : storagePath.split("/").pop() || "documento.pdf",
+          tipoDocumento: meta?.tipoDocumento ? String(meta.tipoDocumento) : "desconhecido",
+          collectionName: collection,
+        });
+        return "skipped" as const;
+      }
 
       const [buffer] = await bucket.file(storagePath).download();
       const nome = meta?.nome ? String(meta.nome) : storagePath.split("/").pop() || "documento.pdf";
