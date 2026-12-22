@@ -107,8 +107,35 @@ export async function isDocumentIndexReady(params: {
     .get();
   if (!snap.exists) return false;
   const data = snap.data() as { status?: string; sizeBytes?: number };
-  const sizeOk = !params.sizeBytes || !data.sizeBytes || data.sizeBytes === params.sizeBytes;
-  return data.status === "ready" && sizeOk;
+  if (!params.sizeBytes || !data.sizeBytes) return false;
+  return data.status === "ready" && data.sizeBytes === params.sizeBytes;
+}
+
+export async function patchDocumentIndexMeta(params: {
+  db: Firestore;
+  solicitacaoId: string;
+  storagePath: string;
+  nome: string;
+  tipoDocumento: string;
+  collectionName?: string;
+}): Promise<boolean> {
+  const collectionName = params.collectionName?.trim() || DEFAULT_COLLECTION;
+  const ref = indexCollection(params.db, params.solicitacaoId, collectionName)
+    .doc(documentIndexDocId(params.storagePath));
+  const snap = await ref.get();
+  if (!snap.exists) return false;
+  const data = snap.data() as { status?: string; nome?: string; tipoDocumento?: string };
+  if (data.status !== "ready") return false;
+  if (data.nome === params.nome && data.tipoDocumento === params.tipoDocumento) return true;
+  await ref.set(
+    sanitizeForFirestore({
+      nome: params.nome,
+      tipoDocumento: params.tipoDocumento,
+      updatedAt: FieldValue.serverTimestamp(),
+    }),
+    { merge: true },
+  );
+  return true;
 }
 
 export async function indexPdfBuffer(params: {

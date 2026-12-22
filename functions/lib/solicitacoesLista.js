@@ -29,6 +29,10 @@ const CAMPOS_LISTA = [
     "analiseRetryBlockedUntil",
     "processoId",
     "numeroRevisao",
+    "interessado",
+    "faseProjeto",
+    "kilometragem",
+    "rodovia",
 ];
 const CAMPOS_METRICAS = [
     ...CAMPOS_LISTA,
@@ -52,6 +56,7 @@ const CAMPOS_JOB_ATIVO = [
     "status",
     "analisadoPorIA",
     "analiseVersaoAtual",
+    "createdBy",
 ];
 function serializarTimestamp(value) {
     if (!value)
@@ -78,11 +83,16 @@ async function handleListSolicitacoesLeve(request) {
     await (0, platformMembros_1.assertPodeLerListaSolicitacoes)(request, ["metricas_ia"]);
     const db = (0, firestore_1.getFirestore)();
     if (action === "jobsAtivos") {
+        const uid = request.auth?.uid;
+        if (!uid) {
+            throw new https_1.HttpsError("unauthenticated", "Autenticação obrigatória.");
+        }
         const snap = await db
             .collection(COLLECTION)
+            .where("createdBy", "==", uid)
             .where("activeAnaliseJobId", "!=", null)
             .select(...CAMPOS_JOB_ATIVO)
-            .limit(5)
+            .limit(20)
             .get();
         return {
             items: snap.docs.map((doc) => mapDoc(doc.id, doc.data())),

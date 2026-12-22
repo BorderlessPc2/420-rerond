@@ -9,14 +9,6 @@
       ]
     },
     {
-      "collectionGroup": "analiseJobs",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [
-        { "fieldPath": "state", "order": "ASCENDING" },
-        { "fieldPath": "__name__", "order": "ASCENDING" }
-      ]
-    },
-    {
       "collectionGroup": "platformAuditoria",
       "queryScope": "COLLECTION",
       "fields": [
@@ -46,6 +38,30 @@
       "fields": [
         { "fieldPath": "processoId", "order": "ASCENDING" },
         { "fieldPath": "numeroRevisao", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "solicitacoes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "createdBy", "order": "ASCENDING" },
+        { "fieldPath": "activeAnaliseJobId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "feedbacksAprendizado",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "tipoAnaliseId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "goldenCases",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "tipoAnaliseId", "order": "ASCENDING" }
       ]
     }
   ],

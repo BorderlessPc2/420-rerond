@@ -673,11 +673,16 @@ export const watchdogAnaliseJobs = onSchedule(
       }
     }
 
-    const snapshot = await firestore.collection(COLLECTION)
-      .where("activeAnaliseJobId", "!=", null)
-      .limit(pageSize)
-      .get();
-    {
+    let orphanCursor: QueryDocumentSnapshot | undefined;
+    let orphanHasMore = true;
+    while (orphanHasMore) {
+      let orphanQuery = firestore.collection(COLLECTION)
+        .where("activeAnaliseJobId", "!=", null)
+        .limit(pageSize) as Query;
+      if (orphanCursor) orphanQuery = orphanQuery.startAfter(orphanCursor);
+      const snapshot = await orphanQuery.get();
+      orphanHasMore = snapshot.size === pageSize;
+      orphanCursor = snapshot.docs.at(-1);
       for (const solicitationSnapshot of snapshot.docs) {
         const data = solicitationSnapshot.data();
         const activeJobId = typeof data.activeAnaliseJobId === "string" ? data.activeAnaliseJobId : "";
@@ -724,7 +729,11 @@ export const continueAnaliseJob = onDocumentUpdated(
     const continuationRef = db.collection(COLLECTION).doc(solicitacaoId).collection("analiseJobs").doc(jobId);
     const solicitacaoRef = db.collection(COLLECTION).doc(solicitacaoId);
     const halt = resolveContinuationHalt({
-      stale: isJobStale("continuation_waiting", after.updatedAt?.toMillis?.() ?? now, now),
+      stale: isJobStale(
+        "continuation_waiting",
+        after.heartbeatAt?.toMillis?.() ?? after.updatedAt?.toMillis?.() ?? now,
+        now,
+      ),
       deadlineExceeded: Boolean(deadlineAt && deadlineAt <= now),
       canContinue: canContinueJob({
         continuationCount: Number(after.continuationCount ?? 0),
@@ -1073,8 +1082,8 @@ export const preprocessSolicitacaoDocument = onObjectFinalized(
   {
     bucket: "rerond-c747b.firebasestorage.app",
     region: "us-east1",
-    timeoutSeconds: 120,
-    memory: "512MiB",
+    timeoutSeconds: 300,
+    memory: "1GiB",
   },
   async (event) => {
     const storagePath = event.data.name;

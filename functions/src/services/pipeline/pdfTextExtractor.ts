@@ -1,4 +1,5 @@
 import { PDFParse } from "pdf-parse";
+import { mapPool } from "../mapPool";
 import { chunkText } from "./chunkText";
 import type { DocumentChunk } from "./documentRetrieval";
 
@@ -91,9 +92,8 @@ export async function extractPdfTextChunks(
   const overlapChars = options.overlapChars ?? 300;
   const maxChunksPerPdf = options.maxChunksPerPdf ?? 6;
   const maxTextCharsPerPdf = options.maxTextCharsPerPdf ?? 60_000;
-  const chunks: DocumentChunk[] = [];
-
-  for (const pdf of pdfs) {
+  const extracted = await mapPool(pdfs, 2, async (pdf) => {
+    const chunks: DocumentChunk[] = [];
     let parser: PDFParse | null = null;
     try {
       parser = new PDFParse({ data: pdf.buffer });
@@ -101,7 +101,7 @@ export async function extractPdfTextChunks(
         pageJoiner: "\n\n--- página page_number de total_number ---\n\n",
       });
       const text = normalizeText(result.text).slice(0, maxTextCharsPerPdf);
-      if (!text) continue;
+      if (!text) return chunks;
 
       const sourceName = pdf.sourceFilename || pdf.filename;
       const textChunks = chunkText(text, maxCharsPerChunk, overlapChars).slice(
@@ -128,7 +128,8 @@ export async function extractPdfTextChunks(
         await parser.destroy().catch(() => undefined);
       }
     }
-  }
+    return chunks;
+  });
 
-  return chunks;
+  return extracted.flat();
 }

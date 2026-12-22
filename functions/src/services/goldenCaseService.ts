@@ -214,7 +214,21 @@ export async function listGoldenCasesAprovadosParaAnalise(params: {
 
   try {
     const db = getFirestore();
-    const snap = await db.collection(COLLECTION).limit(80).get();
+    let snap;
+    try {
+      snap = await db
+        .collection(COLLECTION)
+        .where("status", "==", "aprovado")
+        .where("tipoAnaliseId", "==", tipoId)
+        .limit(80)
+        .get();
+    } catch (indexErr) {
+      console.warn(
+        "Query de golden cases sem índice; usando leitura ampla:",
+        indexErr instanceof Error ? indexErr.message : indexErr,
+      );
+      snap = await db.collection(COLLECTION).limit(80).get();
+    }
 
     let candidates = snap.docs
       .map((doc) => parseDoc(doc.id, doc.data() as Record<string, unknown>))

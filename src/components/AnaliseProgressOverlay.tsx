@@ -235,6 +235,15 @@ export default function AnaliseProgressOverlay({
 
   if (!active) return null
 
+  const currentLabel = jobState ? JOB_STATE_LABELS[jobState] : current.label
+  const liveStageDetail = humanizeAnaliseJobStage(stage)
+  const compactLabel = liveStageDetail ?? currentLabel
+  const currentDetail = isFailed
+    ? errorMessage ?? 'Ocorreu um erro durante o processamento.'
+    : semAvanco
+      ? 'O progresso não mudou. A lista de solicitações continua disponível.'
+      : liveStageDetail ?? current.detail
+
   if (uiHidden && !isFailed && onShow) {
     return (
       <div
@@ -256,7 +265,7 @@ export default function AnaliseProgressOverlay({
             <span>
               {queueOnly
                 ? `${queueItems.length} aguardando`
-                : `${displayPercent}% · ${jobState ? JOB_STATE_LABELS[jobState] : current.label}`}
+                : `${displayPercent}% · ${compactLabel}`}
             </span>
           </span>
           <span className="apo-hidden-chip-action">Exibir</span>
@@ -279,14 +288,6 @@ export default function AnaliseProgressOverlay({
     )
   }
 
-  const currentLabel = jobState ? JOB_STATE_LABELS[jobState] : current.label
-  const liveStageDetail = humanizeAnaliseJobStage(stage)
-  const currentDetail = isFailed
-    ? errorMessage ?? 'Ocorreu um erro durante o processamento.'
-    : semAvanco
-      ? 'O progresso não mudou. A lista de solicitações continua disponível.'
-      : liveStageDetail ?? current.detail
-
   const shortTitle = titulo?.trim() || 'Solicitação'
 
   if (minimized && !isFailed) {
@@ -302,7 +303,7 @@ export default function AnaliseProgressOverlay({
           <div className="apo-minimized-copy">
             <strong>{semAvanco ? 'Sem avanço recente' : 'Análise em andamento'}</strong>
             <span>
-              {displayPercent}% · {currentLabel}
+              {displayPercent}% · {compactLabel}
             </span>
           </div>
           <div className="apo-minimized-bar" aria-hidden>

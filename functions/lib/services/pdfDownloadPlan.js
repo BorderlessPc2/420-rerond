@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.storagePathFromArquivoUrl = storagePathFromArquivoUrl;
 exports.metaSizeBytes = metaSizeBytes;
+exports.candidatesForSizeResolve = candidatesForSizeResolve;
 exports.planPdfDownloads = planPdfDownloads;
 const documentPriority_1 = require("./pipeline/documentPriority");
 const documentIndexService_1 = require("./documentIndexService");
@@ -24,26 +25,29 @@ function metaSizeBytes(meta) {
  * Recorta volume e aplica teto de quantidade/tamanho ANTES do download.
  * Sem tamanho conhecido, o arquivo segue para download (o caller reaplica o teto depois).
  */
+function candidatesForSizeResolve(candidates, volumeId) {
+    if (!volumeId)
+        return candidates;
+    return candidates.filter((item) => !item.volumeId || item.volumeId === volumeId);
+}
 function planPdfDownloads(candidates, options) {
     const skippedOtherVolume = [];
     const inVolume = [];
     for (const item of candidates) {
-        if (options.volumeId && item.volumeId !== options.volumeId) {
+        if (options.volumeId && item.volumeId && item.volumeId !== options.volumeId) {
             skippedOtherVolume.push(item);
             continue;
         }
         inVolume.push(item);
     }
-    const withKnownSize = inVolume.filter((item) => typeof item.sizeBytes === "number" && item.sizeBytes > 0);
-    const unknownSize = inVolume.filter((item) => !(typeof item.sizeBytes === "number" && item.sizeBytes > 0));
-    const selected = (0, documentPriority_1.selectDocumentosPorPrioridade)(withKnownSize.map((item) => ({ ...item, sizeBytes: item.sizeBytes })), { maxCount: options.maxCount, maxBytesPerFile: options.maxBytesPerFile });
-    const remainingSlots = Math.max(0, options.maxCount - selected.incluidos.length);
-    const unknownKept = unknownSize.slice(0, remainingSlots);
-    const unknownOmitted = unknownSize.slice(remainingSlots).map((item) => `${item.filename} (limite de ${options.maxCount} PDFs; prioridade menor que os incluídos)`);
+    const selected = (0, documentPriority_1.selectDocumentosPorPrioridade)(inVolume, {
+        maxCount: options.maxCount,
+        maxBytesPerFile: options.maxBytesPerFile,
+    });
     return {
-        toDownload: [...selected.incluidos, ...unknownKept],
+        toDownload: selected.incluidos,
         skippedOtherVolume,
-        omittedByLimit: [...selected.omitidos.map((o) => o.motivo), ...unknownOmitted],
+        omittedByLimit: selected.omitidos.map((o) => o.motivo),
     };
 }
 //# sourceMappingURL=pdfDownloadPlan.js.map

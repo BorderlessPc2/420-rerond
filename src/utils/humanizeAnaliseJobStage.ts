@@ -4,6 +4,9 @@ const STAGE_LABELS: Record<string, string> = {
   checklist: 'Analisando conformidade do lote',
   continuation: 'Continuando a análise em nova etapa',
   parecer: 'Gerando parecer técnico',
+  fatiando: 'Preparando PDFs grandes',
+  tipo: 'Identificando o tipo de relatório',
+  rag: 'Selecionando trechos dos documentos',
 }
 
 /** Texto do overlay a partir do `stage` gravado no job. */

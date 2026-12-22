@@ -5,6 +5,7 @@ exports.buildFirebaseDownloadUrl = buildFirebaseDownloadUrl;
 exports.storagePathFromFirebaseUrl = storagePathFromFirebaseUrl;
 exports.loadDocumentChunksFromIndex = loadDocumentChunksFromIndex;
 exports.isDocumentIndexReady = isDocumentIndexReady;
+exports.patchDocumentIndexMeta = patchDocumentIndexMeta;
 exports.indexPdfBuffer = indexPdfBuffer;
 const node_crypto_1 = require("node:crypto");
 const firestore_1 = require("firebase-admin/firestore");
@@ -88,8 +89,28 @@ async function isDocumentIndexReady(params) {
     if (!snap.exists)
         return false;
     const data = snap.data();
-    const sizeOk = !params.sizeBytes || !data.sizeBytes || data.sizeBytes === params.sizeBytes;
-    return data.status === "ready" && sizeOk;
+    if (!params.sizeBytes || !data.sizeBytes)
+        return false;
+    return data.status === "ready" && data.sizeBytes === params.sizeBytes;
+}
+async function patchDocumentIndexMeta(params) {
+    const collectionName = params.collectionName?.trim() || DEFAULT_COLLECTION;
+    const ref = indexCollection(params.db, params.solicitacaoId, collectionName)
+        .doc(documentIndexDocId(params.storagePath));
+    const snap = await ref.get();
+    if (!snap.exists)
+        return false;
+    const data = snap.data();
+    if (data.status !== "ready")
+        return false;
+    if (data.nome === params.nome && data.tipoDocumento === params.tipoDocumento)
+        return true;
+    await ref.set((0, firestoreSanitizer_1.sanitizeForFirestore)({
+        nome: params.nome,
+        tipoDocumento: params.tipoDocumento,
+        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+    }), { merge: true });
+    return true;
 }
 async function indexPdfBuffer(params) {
     const collectionName = params.collectionName?.trim() || DEFAULT_COLLECTION;

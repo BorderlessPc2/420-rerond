@@ -23,25 +23,15 @@ async function providerCall(params) {
             heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         });
-        transaction.update(params.solicitacaoRef, {
-            heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
-            updatedAt: firestore_1.FieldValue.serverTimestamp(),
-        });
     });
     const keepaliveMs = 45_000;
     const keepalive = setInterval(() => {
-        void params.jobRef
-            .update({
+        const heartbeat = {
             heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
-        })
-            .catch(() => undefined);
-        void params.solicitacaoRef
-            .update({
-            heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
-            updatedAt: firestore_1.FieldValue.serverTimestamp(),
-        })
-            .catch(() => undefined);
+        };
+        void params.jobRef.update(heartbeat).catch(() => undefined);
+        void params.jobRef.collection("progress").doc("live").set(heartbeat, { merge: true }).catch(() => undefined);
     }, keepaliveMs);
     try {
         return await (0, openaiService_1.analyze)(params.parts, params.options);
