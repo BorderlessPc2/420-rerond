@@ -61,6 +61,7 @@ async function finalizeAnalysisJob(params) {
             activeAnaliseJobId: null,
             analiseJobStatus: state,
             analiseJobProgress: params.progress,
+            analiseJobStage: state,
             analiseErroCodigo: error?.code ?? null,
             analiseErroMensagem: error?.message ?? null,
             analiseRetryBlockedUntil: retryBlockedUntil,
@@ -75,6 +76,7 @@ async function finalizeAnalysisJob(params) {
     await params.jobRef.collection("progress").doc("live").set((0, firestoreSanitizer_1.sanitizeForFirestore)({
         state: terminalLiveState,
         progress: params.progress,
+        stage: terminalLiveState,
         heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
         updatedAt: firestore_1.FieldValue.serverTimestamp(),
     }), { merge: true }).catch(() => undefined);

@@ -59,3 +59,38 @@ export function resolvedPrepSizeMap(
   }
   return out;
 }
+
+export function prepSizesCoverPlan(
+  items: Array<{ url: string; sizeBytes?: number }>,
+  stored: Record<string, number> | undefined,
+): boolean {
+  if (!stored || items.length === 0) return false;
+  return items.every((item) => {
+    if (typeof item.sizeBytes === "number" && item.sizeBytes > 0) return true;
+    const known = stored[item.url];
+    return typeof known === "number" && known > 0;
+  });
+}
+
+export type NormaCustomPrepRef = {
+  id: string;
+  url: string;
+  sizeBytes: number;
+  storagePath: string;
+};
+
+export function reuseNormaCustomPdf(
+  norma: { id: string; arquivoUrl?: string | null },
+  stored: NormaCustomPrepRef[] | undefined,
+  currentSizeBytes?: number,
+): boolean {
+  const url = norma.arquivoUrl?.trim();
+  if (!url || !stored?.length) return false;
+  const match = stored.find((item) => item.id === norma.id);
+  if (!match) return false;
+  if (match.url !== url) return false;
+  if (typeof currentSizeBytes === "number" && currentSizeBytes > 0 && match.sizeBytes !== currentSizeBytes) {
+    return false;
+  }
+  return match.sizeBytes > 0;
+}

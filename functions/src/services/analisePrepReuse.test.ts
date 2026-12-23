@@ -4,6 +4,8 @@ import {
   countSourcePdfDownloads,
   fingerprintUrlsFromPlan,
   mergeStageMs,
+  prepSizesCoverPlan,
+  reuseNormaCustomPdf,
 } from "./analisePrepReuse";
 
 describe("fingerprintUrlsFromPlan", () => {
@@ -42,5 +44,43 @@ describe("countSourcePdfDownloads", () => {
         { sourceFilename: "art.pdf" },
       ]),
     ).toBe(2);
+  });
+});
+
+describe("prepSizesCoverPlan", () => {
+  it("cobre o plano quando cada URL já tem tamanho resolvido", () => {
+    expect(
+      prepSizesCoverPlan(
+        [{ url: "a.pdf" }, { url: "b.pdf" }],
+        { "a.pdf": 10, "b.pdf": 20 },
+      ),
+    ).toBe(true);
+  });
+
+  it("não cobre se faltar tamanho de alguma URL", () => {
+    expect(
+      prepSizesCoverPlan(
+        [{ url: "a.pdf" }, { url: "b.pdf" }],
+        { "a.pdf": 10 },
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("reuseNormaCustomPdf", () => {
+  it("reusa quando URL e tamanho batem", () => {
+    expect(
+      reuseNormaCustomPdf(
+        { id: "n1", arquivoUrl: "https://x/n1.pdf" },
+        [{ id: "n1", url: "https://x/n1.pdf", sizeBytes: 40 }],
+        40,
+      ),
+    ).toBe(true);
+  });
+
+  it("não reusa se a URL ou o tamanho mudou", () => {
+    const stored = [{ id: "n1", url: "https://x/n1.pdf", sizeBytes: 40 }];
+    expect(reuseNormaCustomPdf({ id: "n1", arquivoUrl: "https://x/n2.pdf" }, stored, 40)).toBe(false);
+    expect(reuseNormaCustomPdf({ id: "n1", arquivoUrl: "https://x/n1.pdf" }, stored, 41)).toBe(false);
   });
 });

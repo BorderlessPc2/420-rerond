@@ -33,6 +33,8 @@ const parseJob = (
   state: (raw.state as AnaliseJobState) ?? 'queued',
   progress: typeof raw.progress === 'number' ? raw.progress : 0,
   stage: raw.stage ? String(raw.stage) : undefined,
+  loteAtual: typeof raw.loteAtual === 'number' ? raw.loteAtual : undefined,
+  loteTotal: typeof raw.loteTotal === 'number' ? raw.loteTotal : undefined,
   error: raw.error
     ? {
         code: String((raw.error as Record<string, unknown>).code ?? 'unknown'),
@@ -171,6 +173,8 @@ export function subscribeAnaliseJob(
         state,
         progress: typeof live.progress === 'number' ? live.progress : latestJob?.progress ?? 0,
         stage: live.stage ? String(live.stage) : latestJob?.stage,
+        loteAtual: typeof live.loteAtual === 'number' ? live.loteAtual : latestJob?.loteAtual,
+        loteTotal: typeof live.loteTotal === 'number' ? live.loteTotal : latestJob?.loteTotal,
         heartbeatAt: toDate(live.heartbeatAt) ?? latestJob?.heartbeatAt,
         updatedAt: toDate(live.updatedAt) ?? latestJob?.updatedAt,
       }

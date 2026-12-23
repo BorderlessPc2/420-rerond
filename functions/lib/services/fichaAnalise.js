@@ -148,6 +148,27 @@ function limparVazios(id) {
     };
 }
 async function runCompatibilizacao(params) {
+    await params.jobRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({
+        state: "analyzing",
+        progress: 40,
+        stage: "compatibilizacao",
+        heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
+        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+    }));
+    await params.jobRef.collection("progress").doc("live").set((0, firestoreSanitizer_1.sanitizeForFirestore)({
+        state: "analyzing",
+        progress: 40,
+        stage: "compatibilizacao",
+        heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
+        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+    }), { merge: true });
+    await params.solicitacaoRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({
+        analiseJobStatus: "analyzing",
+        analiseJobProgress: 40,
+        analiseJobStage: "compatibilizacao",
+        heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
+        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+    }));
     const ficha = parseFicha(params.data.fichaAnalise) ?? {
         identificacao: identificacaoDaSolicitacao(params.data, null),
         apontamentos: "",

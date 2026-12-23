@@ -21,6 +21,7 @@ import RelatorioViewer from '../components/RelatorioViewer'
 import ModalReanalise from '../components/ModalReanalise'
 import { useAnaliseJob } from '../context/AnaliseJobProvider'
 import { humanizeAnaliseErrorMessage } from '../utils/analiseErrorMessage'
+import { resolveAnaliseClienteEtapa } from '../utils/analiseClienteEtapa'
 import { createThrottleLatest } from '../utils/throttleLatest'
 import SolicitacaoLoadingSkeleton from '../components/solicitacao/SolicitacaoLoadingSkeleton'
 import './Solicitacoes.css'
@@ -104,6 +105,7 @@ export default function Solicitacoes() {
         progress: job.progress,
         error: job.error,
         retryBlockedUntil: job.retryBlockedUntil ?? null,
+        stage: job.stage ?? null,
       })
       next.analiseErroMensagem =
         job.state === 'failed' || job.state === 'blocked' || job.state === 'stale'
@@ -605,6 +607,19 @@ export default function Solicitacoes() {
                 : (solicitacao.analiseJobProgress ?? 0)
               const mostraProgresso = trackingEsteCard || jobAtivoNoCard
               const paradaNesteCard = trackingEsteCard && analiseParada
+              const stageCard = trackingEsteCard
+                ? (activeJob?.stage ?? solicitacao.analiseJobStage)
+                : solicitacao.analiseJobStage
+              const etapaCard = mostraProgresso && stageCard
+                ? resolveAnaliseClienteEtapa({
+                    stage: stageCard,
+                    jobState: trackingEsteCard
+                      ? (activeJob?.state ?? solicitacao.analiseJobStatus)
+                      : solicitacao.analiseJobStatus,
+                    loteAtual: trackingEsteCard ? activeJob?.loteAtual : undefined,
+                    loteTotal: trackingEsteCard ? activeJob?.loteTotal : undefined,
+                  })
+                : null
               const decisaoPendente =
                 solicitacao.analisadoPorIA
                 && solicitacao.status !== 'aprovada'
@@ -694,7 +709,11 @@ export default function Solicitacoes() {
                     {mostraProgresso && (
                       <div className={`solicitacao-card-progress${paradaNesteCard ? ' is-stalled' : ''}`} aria-live="polite">
                         <div className="solicitacao-card-progress-head">
-                          <span>{paradaNesteCard ? 'Sem avanço recente' : 'Análise em andamento'}</span>
+                          <span>
+                            {paradaNesteCard
+                              ? 'Sem avanço recente'
+                              : (etapaCard?.tituloModal ?? 'Análise em andamento')}
+                          </span>
                           <span>{Math.round(progressoCard)}%</span>
                         </div>
                         <div className="solicitacao-card-progress-track">

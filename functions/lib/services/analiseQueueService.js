@@ -128,6 +128,7 @@ function createJobInTransaction(transaction, params) {
         activeAnaliseJobId: params.jobId,
         analiseJobStatus: "queued",
         analiseJobProgress: 12,
+        analiseJobStage: "prep",
         updatedAt: firestore_1.FieldValue.serverTimestamp(),
     }));
     transaction.set(filaRef(params.db, params.userId), (0, firestoreSanitizer_1.sanitizeForFirestore)({

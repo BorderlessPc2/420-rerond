@@ -24,6 +24,8 @@ export type AnaliseJob = {
   progress: number
   phase?: 'initial' | 'continuation' | 'retry'
   stage?: string
+  loteAtual?: number
+  loteTotal?: number
   failureCategory?: string | null
   retryable?: boolean
   heartbeatAt?: Date

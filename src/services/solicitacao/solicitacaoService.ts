@@ -346,6 +346,7 @@ const mapSolicitacao = (id: string, data: DocumentData): SolicitacaoWithFiles =>
     analiseJobStatus: data.analiseJobStatus as Solicitacao['analiseJobStatus'],
     analiseJobProgress:
       typeof data.analiseJobProgress === 'number' ? data.analiseJobProgress : undefined,
+    analiseJobStage: data.analiseJobStage != null ? String(data.analiseJobStage) : undefined,
     activeAnaliseJobId:
       data.activeAnaliseJobId != null ? String(data.activeAnaliseJobId) : undefined,
     arquivos,
@@ -575,6 +576,7 @@ const mapSolicitacaoLista = (id: string, data: DocumentData): SolicitacaoListaIt
     analiseVersaoAtual: typeof data.analiseVersaoAtual === 'number' ? data.analiseVersaoAtual : null,
     analiseJobStatus: data.analiseJobStatus as AnaliseJobState | undefined,
     analiseJobProgress: typeof data.analiseJobProgress === 'number' ? data.analiseJobProgress : undefined,
+    analiseJobStage: data.analiseJobStage != null ? String(data.analiseJobStage) : null,
     activeAnaliseJobId: data.activeAnaliseJobId != null ? String(data.activeAnaliseJobId) : null,
     analiseErroMensagem: data.analiseErroMensagem ? String(data.analiseErroMensagem) : null,
     analiseRetryBlockedUntil: toDate(data.analiseRetryBlockedUntil) ?? null,

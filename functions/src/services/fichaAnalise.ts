@@ -199,6 +199,28 @@ export async function runCompatibilizacao(params: {
   jobId: string;
   data: Record<string, unknown>;
 }): Promise<void> {
+  await params.jobRef.update(sanitizeForFirestore({
+    state: "analyzing",
+    progress: 40,
+    stage: "compatibilizacao",
+    heartbeatAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  }));
+  await params.jobRef.collection("progress").doc("live").set(sanitizeForFirestore({
+    state: "analyzing",
+    progress: 40,
+    stage: "compatibilizacao",
+    heartbeatAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  }), { merge: true });
+  await params.solicitacaoRef.update(sanitizeForFirestore({
+    analiseJobStatus: "analyzing",
+    analiseJobProgress: 40,
+    analiseJobStage: "compatibilizacao",
+    heartbeatAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  }));
+
   const ficha = parseFicha(params.data.fichaAnalise) ?? {
     identificacao: identificacaoDaSolicitacao(params.data, null),
     apontamentos: "",

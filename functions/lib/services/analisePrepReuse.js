@@ -5,6 +5,8 @@ exports.mergeStageMs = mergeStageMs;
 exports.countSourcePdfDownloads = countSourcePdfDownloads;
 exports.applyResolvedPrepSizes = applyResolvedPrepSizes;
 exports.resolvedPrepSizeMap = resolvedPrepSizeMap;
+exports.prepSizesCoverPlan = prepSizesCoverPlan;
+exports.reuseNormaCustomPdf = reuseNormaCustomPdf;
 function fingerprintUrlsFromPlan(items) {
     return items.map((item) => ({ url: item.url, sizeBytes: item.sizeBytes }));
 }
@@ -54,5 +56,29 @@ function resolvedPrepSizeMap(items) {
         }
     }
     return out;
+}
+function prepSizesCoverPlan(items, stored) {
+    if (!stored || items.length === 0)
+        return false;
+    return items.every((item) => {
+        if (typeof item.sizeBytes === "number" && item.sizeBytes > 0)
+            return true;
+        const known = stored[item.url];
+        return typeof known === "number" && known > 0;
+    });
+}
+function reuseNormaCustomPdf(norma, stored, currentSizeBytes) {
+    const url = norma.arquivoUrl?.trim();
+    if (!url || !stored?.length)
+        return false;
+    const match = stored.find((item) => item.id === norma.id);
+    if (!match)
+        return false;
+    if (match.url !== url)
+        return false;
+    if (typeof currentSizeBytes === "number" && currentSizeBytes > 0 && match.sizeBytes !== currentSizeBytes) {
+        return false;
+    }
+    return match.sizeBytes > 0;
 }
 //# sourceMappingURL=analisePrepReuse.js.map
