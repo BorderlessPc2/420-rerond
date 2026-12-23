@@ -69,6 +69,8 @@ async function updateJob(jobRef, solicitacaoRef, state, progress, stage, extra =
             state,
             progress,
             stage,
+            loteAtual: options.loteAtual,
+            loteTotal: options.loteTotal,
             heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         }), { merge: true }),
@@ -78,6 +80,7 @@ async function updateJob(jobRef, solicitacaoRef, state, progress, stage, extra =
     await solicitacaoRef.update((0, firestoreSanitizer_1.sanitizeForFirestore)({
         analiseJobStatus: state,
         analiseJobProgress: progress,
+        analiseJobStage: stage,
         heartbeatAt: firestore_1.FieldValue.serverTimestamp(),
         updatedAt: firestore_1.FieldValue.serverTimestamp(),
     }));
@@ -143,6 +146,26 @@ async function savePrepSlices(params) {
             storagePath,
         };
     });
+}
+function parseNormaCustomPrep(raw) {
+    if (!Array.isArray(raw))
+        return [];
+    return raw
+        .filter((item) => item && typeof item === "object")
+        .map((item) => {
+        const row = item;
+        return {
+            id: String(row.id ?? ""),
+            url: String(row.url ?? ""),
+            sizeBytes: Number(row.sizeBytes ?? 0),
+            storagePath: String(row.storagePath ?? ""),
+        };
+    })
+        .filter((item) => item.id && item.url && item.storagePath && item.sizeBytes > 0);
+}
+function normaCustomPrepPath(collection, solicitacaoId, jobId, normaId) {
+    const safeId = normaId.replace(/[^a-zA-Z0-9_-]/g, "_") || "norma";
+    return `${collection}/${solicitacaoId}/analiseJobs/${jobId}/prep/normas/${safeId}.pdf`;
 }
 async function loadPrepSlices(slices) {
     if (slices.length === 0)
@@ -599,10 +622,18 @@ async function runAnaliseJob(params) {
         }), storedSizes);
         const sizedPool = (0, pdfDownloadPlan_1.candidatesForSizeResolve)(roughCandidates, volumeId);
         const downloadTimer = stageTimer();
-        const sizedCandidates = await (0, mapPool_1.mapPool)(sizedPool, 6, async (item) => ({
-            ...item,
-            sizeBytes: await resolvePdfSizeBytes(item.url, item.sizeBytes),
-        }));
+        if (continuationCount > 0) {
+            await updateJob(jobRef, solicitacaoRef, "analyzing", typeof jobData.progress === "number" ? jobData.progress : 68, "continuation");
+        }
+        else {
+            await updateJob(jobRef, solicitacaoRef, "extracting", 18, "tamanhos");
+        }
+        const sizedCandidates = (0, analisePrepReuse_1.prepSizesCoverPlan)(sizedPool, storedSizes)
+            ? (0, analisePrepReuse_1.applyResolvedPrepSizes)(sizedPool, storedSizes)
+            : await (0, mapPool_1.mapPool)(sizedPool, 6, async (item) => ({
+                ...item,
+                sizeBytes: await resolvePdfSizeBytes(item.url, item.sizeBytes),
+            }));
         const downloadPlan = (0, pdfDownloadPlan_1.planPdfDownloads)(sizedCandidates, {
             volumeId,
             maxCount: MAX_PDFS_PROJETO,
@@ -881,7 +912,22 @@ async function runAnaliseJob(params) {
                     return false;
                 return true;
             });
+            const storedNormasCustom = parseNormaCustomPrep(jobData.prepNormasCustom);
             const customBaixadas = await (0, mapPool_1.mapPool)(customPendentes, 3, async (norma) => {
+                const stored = storedNormasCustom.find((item) => item.id === norma.id);
+                if (reusedPrep && stored && (0, analisePrepReuse_1.reuseNormaCustomPdf)(norma, storedNormasCustom)) {
+                    try {
+                        const currentSize = await resolvePdfSizeBytes(norma.arquivoUrl.trim(), undefined);
+                        if ((0, analisePrepReuse_1.reuseNormaCustomPdf)(norma, storedNormasCustom, currentSize ?? stored.sizeBytes)) {
+                            const [buffer] = await getBucket().file(stored.storagePath).download();
+                            if (buffer?.length === stored.sizeBytes)
+                                return { norma, buffer, failed: false };
+                        }
+                    }
+                    catch (err) {
+                        console.warn(`Falha ao reusar norma custom ${norma.id}; o PDF será lido de novo:`, err instanceof Error ? err.message : err);
+                    }
+                }
                 try {
                     const buffer = await downloadStorageFile(norma.arquivoUrl.trim());
                     if (!buffer?.length)
@@ -912,6 +958,33 @@ async function runAnaliseJob(params) {
                     buffer: item.buffer,
                 });
                 normasCustomPdfIds.push(item.norma.id);
+            }
+            if (!reusedPrep && customBaixadas.some((item) => item.buffer?.length)) {
+                try {
+                    const bucket = getBucket();
+                    const refs = [];
+                    for (const item of customBaixadas) {
+                        if (!item.buffer?.length || !item.norma.arquivoUrl?.trim())
+                            continue;
+                        const storagePath = normaCustomPrepPath(COLLECTION, params.solicitacaoId, params.jobId, item.norma.id);
+                        await bucket.file(storagePath).save(item.buffer, {
+                            contentType: "application/pdf",
+                            resumable: false,
+                        });
+                        refs.push({
+                            id: item.norma.id,
+                            url: item.norma.arquivoUrl.trim(),
+                            sizeBytes: item.buffer.length,
+                            storagePath,
+                        });
+                    }
+                    if (refs.length > 0) {
+                        await jobRef.set((0, firestoreSanitizer_1.sanitizeForFirestore)({ prepNormasCustom: refs }), { merge: true });
+                    }
+                }
+                catch (normaPrepErr) {
+                    console.warn("Não foi possível gravar normas custom de prep:", normaPrepErr instanceof Error ? normaPrepErr.message : normaPrepErr);
+                }
             }
         }
         const normasPDFs = Array.from(normasMap.values());
@@ -1146,6 +1219,9 @@ async function runAnaliseJob(params) {
             console.warn("Falha ao gravar manifesto de prep:", manifestErr instanceof Error ? manifestErr.message : manifestErr);
         }
         const contextTimer = stageTimer();
+        if (!reusePrepContext) {
+            await updateJob(jobRef, solicitacaoRef, "analyzing", 62, "contexto");
+        }
         if (reusePrepContext) {
             feedbackBlock = typeof storedPrepContext.feedbackBlock === "string" ? storedPrepContext.feedbackBlock : "";
             goldenBlock = typeof storedPrepContext.goldenBlock === "string" ? storedPrepContext.goldenBlock : "";
@@ -1471,8 +1547,10 @@ async function runAnaliseJob(params) {
                     .map((p) => p.filename)
                     .join(", ")}. Outros lotes/partes serão analisados em passagens separadas e consolidados depois. Não declare ausência só porque a informação pode estar em outro lote/parte.]`
                 : "";
-            const progress = Math.min(84, 68 + Math.round(((i + 1) / plannedBatches.length) * 16));
-            await updateJob(jobRef, solicitacaoRef, "analyzing", progress, "checklist");
+            const progress = Math.min(84, 68 + Math.round((i / plannedBatches.length) * 16));
+            await updateJob(jobRef, solicitacaoRef, "analyzing", progress, "checklist", {}, plannedBatches.length > 1
+                ? { loteAtual: i + 1, loteTotal: plannedBatches.length }
+                : {});
             const parsedList = await analyzePdfSetWithContextFallback(sourcePdfs, loteHint, 0);
             for (const parsed of parsedList) {
                 batchResults.push({

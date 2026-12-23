@@ -147,6 +147,7 @@ export interface Solicitacao {
   status?: 'pendente' | 'em_analise' | 'aprovada' | 'rejeitada'
   analiseJobStatus?: AnaliseJobState
   analiseJobProgress?: number
+  analiseJobStage?: string | null
   activeAnaliseJobId?: string | null
   analiseRetryBlockedUntil?: Date | null
   retryBlockedUntil?: Date | null

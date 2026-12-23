@@ -181,6 +181,7 @@ export function createJobInTransaction(
       activeAnaliseJobId: params.jobId,
       analiseJobStatus: "queued",
       analiseJobProgress: 12,
+      analiseJobStage: "prep",
       updatedAt: FieldValue.serverTimestamp(),
     }),
   );

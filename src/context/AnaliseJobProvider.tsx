@@ -649,6 +649,8 @@ export default function AnaliseJobProvider() {
         jobState={jobState}
         progress={activeJob?.progress ?? meta.analiseJobProgress ?? null}
         stage={activeJob?.stage ?? null}
+        loteAtual={activeJob?.loteAtual ?? null}
+        loteTotal={activeJob?.loteTotal ?? null}
         errorMessage={jobError}
         onDismiss={isFailed ? dismissOverlay : undefined}
         onRetry={isFailed ? retryFailedAnalysis : undefined}

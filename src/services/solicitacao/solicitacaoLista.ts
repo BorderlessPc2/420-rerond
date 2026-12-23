@@ -21,6 +21,7 @@ export const CAMPOS_SOLICITACAO_LISTA = [
   'analiseVersaoAtual',
   'analiseJobStatus',
   'analiseJobProgress',
+  'analiseJobStage',
   'activeAnaliseJobId',
   'analiseErroMensagem',
   'analiseRetryBlockedUntil',
@@ -64,6 +65,7 @@ export type SolicitacaoListaItem = {
   analiseVersaoAtual?: number | null
   analiseJobStatus?: AnaliseJobState | null
   analiseJobProgress?: number | null
+  analiseJobStage?: string | null
   activeAnaliseJobId?: string | null
   analiseErroMensagem?: string | null
   analiseRetryBlockedUntil?: Date | null
@@ -112,6 +114,7 @@ export function patchListaItemJob(
     state: AnaliseJobState
     progress: number
     id: string
+    stage?: string | null
     error?: { message?: string } | null
     retryBlockedUntil?: Date | null
   },
@@ -126,6 +129,7 @@ export function patchListaItemJob(
     ...item,
     analiseJobStatus: job.state,
     analiseJobProgress: job.progress,
+    analiseJobStage: job.stage ?? item.analiseJobStage ?? null,
     activeAnaliseJobId: terminal ? null : job.id,
     analiseRetryBlockedUntil: job.retryBlockedUntil ?? item.analiseRetryBlockedUntil,
     analiseErroMensagem:
@@ -141,6 +145,7 @@ export function listaItemRelevanteIgual(a: SolicitacaoListaItem, b: SolicitacaoL
   return (
     a.analiseJobStatus === b.analiseJobStatus
     && a.analiseJobProgress === b.analiseJobProgress
+    && a.analiseJobStage === b.analiseJobStage
     && a.activeAnaliseJobId === b.activeAnaliseJobId
     && a.analiseErroMensagem === b.analiseErroMensagem
     && a.analiseRetryBlockedUntil?.getTime() === b.analiseRetryBlockedUntil?.getTime()

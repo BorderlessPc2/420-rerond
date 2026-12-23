@@ -14,12 +14,12 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { AnaliseFilaItem, AnaliseFilaState } from '../services/solicitacao/analiseQueueClient'
+import type { AnaliseJobState } from '../models/AnaliseJob'
 import {
-  type AnaliseJobState,
-  JOB_STATE_LABELS,
-  mapJobStateToOverlayStage,
-} from '../models/AnaliseJob'
-import { humanizeAnaliseJobStage } from '../utils/humanizeAnaliseJobStage'
+  ANALISE_CLIENTE_ETAPAS,
+  resolveAnaliseClienteEtapa,
+  type AnaliseClienteEtapa,
+} from '../utils/analiseClienteEtapa'
 import './AnaliseProgressOverlay.css'
 
 export type AnaliseProgressOverlayProps = {
@@ -30,91 +30,31 @@ export type AnaliseProgressOverlayProps = {
   jobState?: AnaliseJobState | null
   progress?: number | null
   stage?: string | null
+  loteAtual?: number | null
+  loteTotal?: number | null
   errorMessage?: string | null
-  /** Fecha o overlay (ex.: após falha). */
   onDismiss?: () => void
-  /** Reabre análise na mesma solicitação após falha. */
   onRetry?: () => void
   retryCooldownSeconds?: number
-  /** Painel totalmente oculto; a análise segue em segundo plano. */
   uiHidden?: boolean
   minimized?: boolean
   onMinimize?: () => void
   onExpand?: () => void
   onHide?: () => void
   onShow?: () => void
-  /** Remove o chip flutuante da tela (análise continua). */
   onDismissChip?: () => void
-  /** Encerra a execução em andamento (não inicia nova análise). */
   onStopStuck?: () => void
   stoppingStuck?: boolean
-  /** Fila aguardando — exibida no mesmo modal de progresso. */
   fila?: AnaliseFilaState
   filaBusy?: boolean
   onQueueRemove?: (queueItemId: string) => void
   onQueueMove?: (queueItemId: string, direction: 'up' | 'down') => void
-  /** Sem job rastreado no cliente, só fila / transição. */
   queueOnly?: boolean
-  /** Progresso, estágio e heartbeat parados. */
   semAvanco?: boolean
-  /** A lista já mostra o aviso; o painel de encerrar fica só no toast. */
   ocultarPainelTravado?: boolean
 }
 
-type Stage = {
-  id: string
-  label: string
-  detail: string
-  targetPercent: number
-  icon: 'docs' | 'normas' | 'pdf' | 'checklist' | 'parecer' | 'done'
-}
-
-const STAGES: Stage[] = [
-  {
-    id: 'prep',
-    label: 'Preparando análise',
-    detail: 'Validando escopo e metadados da solicitação',
-    targetPercent: 12,
-    icon: 'docs',
-  },
-  {
-    id: 'normas',
-    label: 'Carregando normas de referência',
-    detail: 'ANTT/SUROD e diretrizes da concessionária',
-    targetPercent: 28,
-    icon: 'normas',
-  },
-  {
-    id: 'pdfs',
-    label: 'Extraindo documentos do projeto',
-    detail: 'Lendo e preparando PDFs para análise',
-    targetPercent: 48,
-    icon: 'pdf',
-  },
-  {
-    id: 'checklist',
-    label: 'Analisando conformidade',
-    detail: 'Avaliando checklist item a item com IA',
-    targetPercent: 72,
-    icon: 'checklist',
-  },
-  {
-    id: 'parecer',
-    label: 'Gerando relatório técnico',
-    detail: 'Montando parecer no formato da concessionária',
-    targetPercent: 90,
-    icon: 'parecer',
-  },
-  {
-    id: 'final',
-    label: 'Finalizando',
-    detail: 'Consolidando checklist, conferência e conclusão',
-    targetPercent: 97,
-    icon: 'done',
-  },
-]
-
-function StageIcon({ kind, active }: { kind: Stage['icon']; active: boolean }) {
+function StageIcon({ kind, active }: { kind: AnaliseClienteEtapa['icon']; active: boolean }) {
   const props = { size: 16, strokeWidth: 2.2 }
   const className = active ? 'apo-stage-icon apo-stage-icon-active' : 'apo-stage-icon'
   switch (kind) {
@@ -141,6 +81,8 @@ export default function AnaliseProgressOverlay({
   jobState,
   progress,
   stage,
+  loteAtual,
+  loteTotal,
   errorMessage,
   onDismiss,
   onRetry,
@@ -166,6 +108,7 @@ export default function AnaliseProgressOverlay({
   const showQueue = queueItems.length > 0
   const [simulatedPercent, setSimulatedPercent] = useState(0)
   const [simulatedStageIndex, setSimulatedStageIndex] = useState(0)
+  const [mostrarParar, setMostrarParar] = useState(false)
   const usesRealJob = Boolean(jobState)
   const isFailed =
     jobState === 'failed' || jobState === 'blocked' || jobState === 'stale' || jobState === 'cancelled'
@@ -178,12 +121,22 @@ export default function AnaliseProgressOverlay({
     return 'Concessionária'
   }, [nomeConcessionaria, concessionariaId])
 
+  const etapa = useMemo(() => {
+    if (usesRealJob) {
+      return resolveAnaliseClienteEtapa({ stage, jobState, loteAtual, loteTotal })
+    }
+    const simulated = ANALISE_CLIENTE_ETAPAS[Math.min(simulatedStageIndex, ANALISE_CLIENTE_ETAPAS.length - 1)]
+    return resolveAnaliseClienteEtapa({
+      stage: simulated.id === 'preparando' ? 'prep' : simulated.id === 'arquivos' ? 'pdfs' : simulated.id === 'normas' ? 'normas' : simulated.id === 'analisando' ? 'checklist' : simulated.id === 'parecer' ? 'parecer' : 'completed',
+      jobState: null,
+    })
+  }, [usesRealJob, stage, jobState, loteAtual, loteTotal, simulatedStageIndex])
+
   const stageIndex = useMemo(() => {
-    if (!jobState) return simulatedStageIndex
-    const stageId = mapJobStateToOverlayStage(jobState)
-    const idx = STAGES.findIndex((stage) => stage.id === stageId)
-    return idx >= 0 ? idx : simulatedStageIndex
-  }, [jobState, simulatedStageIndex])
+    if (etapa.id === 'compatibilizacao') return -1
+    const idx = ANALISE_CLIENTE_ETAPAS.findIndex((item) => item.id === etapa.id)
+    return idx >= 0 ? idx : 0
+  }, [etapa.id])
 
   const displayPercent = useMemo(() => {
     if (queueOnly && !usesRealJob) return 0
@@ -193,12 +146,11 @@ export default function AnaliseProgressOverlay({
     return Math.round(simulatedPercent)
   }, [jobState, progress, simulatedPercent, queueOnly, usesRealJob])
 
-  const current = STAGES[Math.min(stageIndex, STAGES.length - 1)]
-
   useEffect(() => {
     if (!active) {
       setSimulatedPercent(0)
       setSimulatedStageIndex(0)
+      setMostrarParar(false)
       return
     }
     if (isFailed) onExpand?.()
@@ -226,8 +178,8 @@ export default function AnaliseProgressOverlay({
 
       setSimulatedPercent((prev) => Math.max(prev, Math.min(97, next)))
 
-      const idx = STAGES.findIndex((s) => next < s.targetPercent)
-      setSimulatedStageIndex(idx === -1 ? STAGES.length - 1 : Math.max(0, idx))
+      const idx = next < 18 ? 0 : next < 48 ? 1 : next < 62 ? 2 : next < 86 ? 3 : next < 97 ? 4 : 5
+      setSimulatedStageIndex(idx)
     }, 500)
 
     return () => window.clearInterval(timer)
@@ -235,14 +187,13 @@ export default function AnaliseProgressOverlay({
 
   if (!active) return null
 
-  const currentLabel = jobState ? JOB_STATE_LABELS[jobState] : current.label
-  const liveStageDetail = humanizeAnaliseJobStage(stage)
-  const compactLabel = liveStageDetail ?? currentLabel
+  const currentLabel = etapa.titulo
+  const compactLabel = etapa.tituloModal
   const currentDetail = isFailed
     ? errorMessage ?? 'Ocorreu um erro durante o processamento.'
     : semAvanco
       ? 'O progresso não mudou. A lista de solicitações continua disponível.'
-      : liveStageDetail ?? current.detail
+      : etapa.apoio
 
   if (uiHidden && !isFailed && onShow) {
     return (
@@ -333,6 +284,18 @@ export default function AnaliseProgressOverlay({
     )
   }
 
+  const tituloModal = queueOnly
+    ? 'Aguardando na fila'
+    : jobState === 'blocked'
+      ? 'Análise bloqueada'
+      : jobState === 'stale'
+        ? 'Análise interrompida'
+        : isFailed
+          ? 'Falha na análise'
+          : semAvanco
+            ? 'Análise sem avanço'
+            : etapa.tituloModal
+
   return (
     <div className="apo-overlay" role="alertdialog" aria-modal="true" aria-labelledby="apo-title">
       <div className="apo-card">
@@ -355,17 +318,7 @@ export default function AnaliseProgressOverlay({
         </div>
 
         <h2 id="apo-title" className="apo-title">
-          {queueOnly
-            ? 'Aguardando na fila'
-            : jobState === 'blocked'
-              ? 'Análise bloqueada'
-              : jobState === 'stale'
-                ? 'Análise interrompida'
-                : isFailed
-                  ? 'Falha na análise'
-                  : semAvanco
-              ? 'Análise sem avanço'
-              : 'Gerando relatório técnico'}
+          {tituloModal}
         </h2>
         <p className="apo-subtitle">
           {queueOnly ? (
@@ -387,7 +340,7 @@ export default function AnaliseProgressOverlay({
             <div className="apo-percent-block" aria-live="polite">
               <div className="apo-percent">{displayPercent}%</div>
               <div className="apo-current-stage">
-                <StageIcon kind={current.icon} active />
+                <StageIcon kind={etapa.icon} active />
                 <div>
                   <div className="apo-current-label">{currentLabel}</div>
                   <div className="apo-current-detail">{currentDetail}</div>
@@ -460,14 +413,14 @@ export default function AnaliseProgressOverlay({
           </section>
         )}
 
-        {!queueOnly && (
+        {!queueOnly && etapa.id !== 'compatibilizacao' && (
         <ol className="apo-stages">
-          {STAGES.map((stage, index) => {
+          {ANALISE_CLIENTE_ETAPAS.map((item, index) => {
             const done = index < stageIndex
             const currentStage = index === stageIndex
             return (
               <li
-                key={stage.id}
+                key={item.id}
                 className={[
                   'apo-stage',
                   done ? 'apo-stage-done' : '',
@@ -477,9 +430,9 @@ export default function AnaliseProgressOverlay({
                   .join(' ')}
               >
                 <span className="apo-stage-marker">
-                  {done ? <CheckCircle2 size={14} /> : <StageIcon kind={stage.icon} active={currentStage} />}
+                  {done ? <CheckCircle2 size={14} /> : currentStage ? <span className="apo-stage-pulse" /> : <StageIcon kind={item.icon} active={false} />}
                 </span>
-                <span className="apo-stage-text">{stage.label}</span>
+                <span className="apo-stage-text">{item.titulo}</span>
               </li>
             )
           })}
@@ -488,18 +441,30 @@ export default function AnaliseProgressOverlay({
 
         {onStopStuck && !queueOnly && !isFailed && !ocultarPainelTravado && (
           <section className="apo-stuck-panel" aria-label="Encerrar análise em andamento">
-            <p className="apo-stuck-title">Análise travada ou sem progresso?</p>
-            <p className="apo-stuck-text">
-              Você pode encerrar esta execução. Isso não inicia outra análise automaticamente — quando quiser, gere o relatório de novo na própria solicitação.
-            </p>
-            <button
-              type="button"
-              className="apo-stop-analysis-btn"
-              onClick={onStopStuck}
-              disabled={stoppingStuck}
-            >
-              {stoppingStuck ? 'Encerrando…' : 'Parar esta análise'}
-            </button>
+            {semAvanco || mostrarParar ? (
+              <>
+                <p className="apo-stuck-title">Análise travada ou sem progresso?</p>
+                <p className="apo-stuck-text">
+                  Você pode encerrar esta execução. Isso não inicia outra análise automaticamente — quando quiser, gere o relatório de novo na própria solicitação.
+                </p>
+                <button
+                  type="button"
+                  className="apo-stop-analysis-btn"
+                  onClick={onStopStuck}
+                  disabled={stoppingStuck}
+                >
+                  {stoppingStuck ? 'Encerrando…' : 'Parar esta análise'}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="apo-stuck-toggle"
+                onClick={() => setMostrarParar(true)}
+              >
+                A análise está demorando?
+              </button>
+            )}
           </section>
         )}
 

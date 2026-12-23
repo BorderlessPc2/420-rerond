@@ -74,6 +74,7 @@ export async function finalizeAnalysisJob(params: {
       activeAnaliseJobId: null,
       analiseJobStatus: state,
       analiseJobProgress: params.progress,
+      analiseJobStage: state,
       analiseErroCodigo: error?.code ?? null,
       analiseErroMensagem: error?.message ?? null,
       analiseRetryBlockedUntil: retryBlockedUntil,
@@ -92,6 +93,7 @@ export async function finalizeAnalysisJob(params: {
     sanitizeForFirestore({
       state: terminalLiveState,
       progress: params.progress,
+      stage: terminalLiveState,
       heartbeatAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     }),
